@@ -67,29 +67,31 @@ def decide(db: Session, sub: Submission, user: dict, action: str, reason: str) -
 
 
 def approve_email(db: Session, sub: Submission, user: dict, email_id: int, subject: str, body: str) -> None:
-    """Records the email as sent. This demo has no mail server, so nothing leaves the app."""
+    """Records the approved wording. The app never sends email: a person copies it into their own."""
     subject, body = " ".join(subject.split()), body.replace("\r\n", "\n").strip()
     if user["role"] == "compliance":
-        raise DecisionError("Compliance can read emails but not send them.")
+        raise DecisionError("Compliance can read emails but not approve them.")
     if sub.status not in ("open", "referred"):
         raise DecisionError(f"This submission is already {sub.status}.")
     if not subject or not body:
         raise DecisionError("The email needs a subject and a message.")
     if len(subject) > 250:
         raise DecisionError("The subject is too long.")
+    draft = db.get(BrokerEmail, email_id)
+    drafted_subject = draft.subject if draft else None
     result = db.execute(
         update(BrokerEmail)
         .where(BrokerEmail.id == email_id, BrokerEmail.submission_id == sub.id, BrokerEmail.status == "draft")
-        .values(status="sent", subject=subject, body=body, sent_by=user["name"], sent_at=now())
+        .values(status="approved", subject=subject, body=body, approved_by=user["name"], approved_at=now())
         .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
         db.rollback()
-        raise DecisionError("This draft was already sent or replaced. Reload and check it.")
+        raise DecisionError("This draft was already approved or replaced. Reload and check it.")
     email = db.get(BrokerEmail, email_id, populate_existing=True)
     db.add(AuditEvent(
-        submission_id=sub.id, action="emailed", actor=user["name"], actor_role=user["role"],
+        submission_id=sub.id, action="approved", actor=user["name"], actor_role=user["role"],
         snapshot={**snapshot(sub), "email": {
-            "to": sub.broker, "subject": subject, "body": body, "edited": body != email.drafted_body}},
+            "to": sub.broker, "subject": subject, "body": body, "edited": body != email.drafted_body or subject != drafted_subject}},
     ))
     db.commit()

@@ -24,7 +24,11 @@ quote the shortest text that shows the value. For spreadsheets, quote the whole 
 without its [label]. Labels such as [page 1] are ours, not part of the document.
 - Read every document. Take the insured, business, start date, cover and stated total from the \
 application where it has them, and from the email only where it does not.
-- If documents disagree, record each one's own value in its own field. Do not reconcile them.
+- Documents marked "Received later" are the broker's answers to our questions. Where one supplies or \
+corrects a value, use it and quote it. Otherwise, if documents disagree, record each one's own value \
+in its own field and do not reconcile them.
+- When a later document supplies a detail about a building, keep the schedule row as the source and \
+add the later quote to other_sources. Otherwise leave other_sources empty.
 - List one location per building in the schedule. Leave total rows out.
 - claims_history_provided is true when a claims history was supplied, even if it reports no claims. \
 List only actual claims.
@@ -66,6 +70,7 @@ class Location(Strict):
     sprinklers: bool | None
     insured_value: int | None = Field(description="Whole US dollars")
     source: Source
+    other_sources: list[Source] = Field(description="Quotes from later documents that supply details of this building")
 
 
 class Claim(Strict):
@@ -101,31 +106,33 @@ def _shows(number: int | None, quote: str) -> bool:
 
 
 def sourced_items(intake: Intake):
-    """Yields (label, source, numbers the quote must contain) for everything with a source."""
+    """Yields (label, sources, numbers the quotes must contain between them)."""
     for name in ("insured_name", "business", "start_date", "cover_requested", "stated_total_value", "claims_period"):
         fact = getattr(intake, name)
         if fact:
             numbers = [fact.value] if name == "stated_total_value" else []
             if name == "start_date":
                 numbers = [fact.value.year, fact.value.day]
-            yield name, fact.source, numbers
+            yield name, [fact.source], numbers
     for n, loc in enumerate(intake.locations):
-        yield f"locations[{n}]", loc.source, [loc.insured_value, loc.year_built]
+        yield f"locations[{n}]", [loc.source, *loc.other_sources], [loc.insured_value, loc.year_built]
     for n, claim in enumerate(intake.claims):
-        yield f"claims[{n}]", claim.source, [claim.amount_paid]
+        yield f"claims[{n}]", [claim.source], [claim.amount_paid]
 
 
 def check_sources(intake: Intake, docs: list[Document]) -> tuple[dict[str, str], dict[str, str]]:
     """Returns (label -> place found, label -> problem)."""
     places, problems = {}, {}
-    for label, source, numbers in sourced_items(intake):
-        place = find_quote(docs, source.document, source.quote)
-        if place is None:
-            problems[label] = f"The quote was not found in {source.document}."
-        elif not all(_shows(n, source.quote) for n in numbers):
+    for label, sources, numbers in sourced_items(intake):
+        found = [find_quote(docs, s.document, s.quote) for s in sources]
+        if None in found:
+            problems[label] = f"The quote was not found in {sources[found.index(None)].document}."
+        elif not all(any(_shows(n, s.quote) for s in sources) for n in numbers):
             problems[label] = "The quote does not contain the recorded number."
         else:
-            places[label] = place
+            places[label] = found[0]
+            for n, place in enumerate(found[1:]):
+                places[f"{label}+{n}"] = place
     return places, problems
 
 
@@ -166,8 +173,8 @@ def find_conflicts(intake: Intake) -> list[str]:
 
 def find_unused(intake: Intake, docs: list[Document]) -> list[str]:
     """Documents that no fact came from, which may mean the agent overlooked them."""
-    used = {source.document for _, source, _ in sourced_items(intake)}
-    return [d.name for d in docs if d.name not in used and d.path.suffix != ".txt"]
+    used = {s.document for _, sources, _ in sourced_items(intake) for s in sources}
+    return [d.name for d in docs if d.name not in used and d.name != "email.txt"]
 
 
 def _ask(http, messages, model):

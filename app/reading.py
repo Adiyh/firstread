@@ -68,7 +68,7 @@ def _next_agent(sub: Submission, agent: str) -> str | None:
     if agent == "intake":
         return "appetite"
     if agent == "appetite" and broker_email.needed(sub.reading, sub.assessment):
-        already_asked = sub.sent_email and sub.sent_email.points == broker_email.points_to_ask(sub.reading)
+        already_asked = sub.approved_email and sub.approved_email.points == broker_email.points_to_ask(sub.reading)
         return None if already_asked else "email"
     return None
 
@@ -79,10 +79,11 @@ def run(run_id: int) -> None:
         agent_run = db.get(AgentRun, run_id)
         sub = db.get(Submission, agent_run.submission_id)
         agent, reference = agent_run.agent, sub.reference
+        docs = documents.load(reference, sub.uploads) if agent == "intake" else []
         broker, insured, reading, assessment = sub.broker, sub.insured, sub.reading, sub.assessment
     try:
         if agent == "intake":
-            result = intake.read_submission(documents.load(reference))
+            result = intake.read_submission(docs)
         elif agent == "appetite":
             result = appetite.assess(reading)
         else:

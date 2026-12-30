@@ -3,14 +3,34 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}FirstRead{% endblock %}</title>
+<script>document.documentElement.classList.add("js")</script>
 {% block head %}{% endblock %}
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v={{ assets }}">
 </head>
 <body>
+<svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="M2 4h2M6 4h8M2 8h2M6 8h8M2 12h2M6 12h8"/></symbol>
+  <symbol id="i-add" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-guide" viewBox="0 0 16 16"><path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.500a2 2 0 0 1 2-2h7.500"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></symbol>
+  <symbol id="i-read" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.500-3.500M13 2v3h-3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.500l3.500 3.500L13 4.500"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 16 16"><path d="M2 4h12v8.500H2zM2 4.500l6 4.500 6-4.500"/></symbol>
+</svg>
+{% macro icon(name) %}<svg class="ico" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{% endmacro %}
 <header class="top">
   <a class="brand" href="/">FirstRead</a><span class="client">Tarnfield Commercial Insurance</span>
-  {% if user %}<a href="/guide">Appetite guide</a><form method="post" action="/logout" class="who"><span>{{ user.name }}, {{ user.role|role }}</span><button class="link">Sign out</button></form>{% endif %}
+  {% if user %}<form method="post" action="/logout" class="who"><span><b>{{ user.name }}</b><i>{{ user.role|role }}</i></span><button>Sign out</button></form>{% endif %}
 </header>
+<div class="shell">
+{% if user %}{% set here = request.url.path %}<nav class="side" aria-label="Main">
+  <a href="/" {% if here == "/" or here.startswith("/submissions") %}aria-current="page"{% endif %}>{{ icon("list") }}Submissions</a>
+  {% if user.role != "compliance" %}<a href="/new" {% if here == "/new" %}aria-current="page"{% endif %}>{{ icon("add") }}New submission</a>{% endif %}
+  <a href="/guide" {% if here == "/guide" %}aria-current="page"{% endif %}>{{ icon("guide") }}Appetite guide</a>
+</nav>{% endif %}
 <main>{% block main %}{% endblock %}</main>
+</div>
+<div id="toast" class="float" role="status" hidden></div>
+<script type="module" src="/static/app.js?v={{ assets }}"></script>
 </body>
 </html>

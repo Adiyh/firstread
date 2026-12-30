@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, BigInteger, ForeignKey, String, Text
+from sqlalchemy import JSON, BigInteger, ForeignKey, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -34,13 +34,21 @@ class Submission(Base):
 
     emails: Mapped[list["BrokerEmail"]] = relationship(order_by="BrokerEmail.id")
 
+    uploads: Mapped[list["Upload"]] = relationship(order_by="Upload.id")
+
+    @property
+    def replied(self) -> bool:
+        """Whether anything arrived after we approved our last email to the broker."""
+        email = self.approved_email
+        return bool(email and any(u.later and u.added_at > email.approved_at for u in self.uploads))
+
     @property
     def draft(self) -> "BrokerEmail | None":
         return next((e for e in reversed(self.emails) if e.status == "draft"), None)
 
     @property
-    def sent_email(self) -> "BrokerEmail | None":
-        return next((e for e in reversed(self.emails) if e.status == "sent"), None)
+    def approved_email(self) -> "BrokerEmail | None":
+        return next((e for e in reversed(self.emails) if e.status in ("approved", "sent")), None)
 
     def _runs(self, agent: str) -> list["AgentRun"]:
         return [r for r in self.runs if r.agent == agent]
@@ -48,6 +56,30 @@ class Submission(Base):
     @property
     def running(self) -> "AgentRun | None":
         return next((r for r in self.runs if r.status == "running"), None)
+
+    @property
+    def next_step(self) -> str:
+        """What a person should do now, in a few words."""
+        if self.status in ("quoted", "declined"):
+            return "None"
+        if self.running:
+            return "Agents are working"
+        if self.failed:
+            return "Run the agents again"
+        if not self.reading:
+            return "Read the documents"
+        if not self.assessment:
+            return "Check appetite"
+        if self.draft:
+            return "Email ready to approve"
+        if self.approved_email and not self.replied:
+            return "Waiting for the broker"
+        return "Referred for a decision" if self.status == "referred" else "Ready for a decision"
+
+    @property
+    def run_state(self) -> str:
+        """Changes whenever an agent starts or finishes."""
+        return f"{self.runs[-1].id}-{self.runs[-1].status}" if self.runs else "none"
 
     @property
     def failed(self) -> "AgentRun | None":
@@ -104,14 +136,27 @@ class BrokerEmail(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     submission_id: Mapped[int] = mapped_column(ForeignKey("submissions.id"), index=True)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, sent, replaced
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, approved, replaced. Early rows say "sent".
     subject: Mapped[str] = mapped_column(String(250))
     body: Mapped[str] = mapped_column(Text)
     drafted_body: Mapped[str] = mapped_column(Text)  # What the agent wrote, before any edits.
     points: Mapped[list] = mapped_column(JSON, default=list)
-    sent_by: Mapped[str | None] = mapped_column(String(80))
-    sent_at: Mapped[datetime | None]
+    # The columns kept their first names, because the live table already exists.
+    approved_by: Mapped[str | None] = mapped_column("sent_by", String(80))
+    approved_at: Mapped[datetime | None] = mapped_column("sent_at")
     created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Upload(Base):
+    __tablename__ = "uploads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submission_id: Mapped[int] = mapped_column(ForeignKey("submissions.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    later: Mapped[bool]  # False for files that came with the original submission.
+    added_by: Mapped[str] = mapped_column(String(80))
+    added_at: Mapped[datetime] = mapped_column(default=now)
 
 
 class PolicyRecord(Base):

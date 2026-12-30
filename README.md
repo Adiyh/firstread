@@ -6,13 +6,12 @@ Built for Tarnfield Commercial Insurance, a fictional client.
 
 ## Status
 
-Working: sign-in by role, the submission queue, the intake, appetite and email agents, a
-recommendation with reasons, quote/refer/decline with
+Working: sign-in by role, the submission queue, the intake, appetite and email agents, new
+submissions, broker replies and file uploads, a recommendation with reasons, quote/refer/decline with
 authority limits, the audit record, the appetite guide page, and a stand-in policy system reached
 over HTTP.
 
-Not built yet: corrections by an assistant,
-and document upload.
+Not built yet: corrections by an assistant.
 
 ## How the intake agent works
 
@@ -53,7 +52,24 @@ No quote is possible until the appetite check has run.
 4. An assistant or underwriter edits and approves it. The audit record keeps the text, who approved
    it and whether it was edited.
 
-This demo records the email as sent but does not deliver it.
+FirstRead never sends email. Once approved, the text can be copied into the assistant's own email.
+
+## Broker replies and new submissions
+
+An assistant or underwriter can paste the broker's reply, add files, or start a new submission. The
+agents then read everything again. A detail from a reply links to the reply, and must be quoted from it.
+
+PDF, .xlsx and .txt files are accepted, up to 5 MB each and 12 documents per submission. Files that
+can't be opened are refused before anything is saved. Uploads are kept in the database, and the audit
+record notes who added each one and its SHA-256 fingerprint.
+
+Uploaded files are sent to the model, so use made-up information only in the demo.
+
+## How the page stays up to date
+
+The server renders every page. While the agents work, `app/static/app.js` asks for a small status every
+1.5 seconds and replaces only the parts that changed, keeping unsent text. Without JavaScript, the
+page reloads every 4 seconds instead.
 
 ## Run it (Windows PowerShell)
 

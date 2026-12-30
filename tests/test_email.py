@@ -61,12 +61,12 @@ def test_assistant_edits_and_approves_once(client, sign_in, db, prepared):
     sign_in("assistant")
     assert "Email ready to approve" in client.get("/").text
     page = approve(client, prepared, body="Hello,\r\nWhen was Akron built?")
-    assert "Recorded as sent by Priya Nolan" in page.text and "Edited before sending" in page.text
-    assert "Broker asked" in client.get("/").text
+    assert "Approved by Priya Nolan" in page.text and "Edited before approval" in page.text
+    assert "Email approved" in client.get("/").text
     event = get_sub(db).events[-1]
-    assert event.action == "emailed" and event.snapshot["email"]["body"] == "Hello,\nWhen was Akron built?"
+    assert event.action == "approved" and event.snapshot["email"]["body"] == "Hello,\nWhen was Akron built?"
     assert approve(client, prepared).status_code == 422
-    assert [e.action for e in get_sub(db).events].count("emailed") == 1
+    assert [e.action for e in get_sub(db).events].count("approved") == 1
 
 
 def test_unedited_email_is_recorded_as_drafted(client, sign_in, db, prepared):

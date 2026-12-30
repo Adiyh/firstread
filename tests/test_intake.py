@@ -18,7 +18,7 @@ def loc(address, city, use, construction, built, sprinklers, value):
     cells = [address, city, "OH", use, construction, built or "(blank)", "Yes" if sprinklers else "No", value]
     return {"address": address, "city": city, "state": "OH", "use": use, "construction": construction,
             "year_built": built, "sprinklers": sprinklers, "insured_value": value,
-            "source": src("locations.xlsx", " | ".join(map(str, cells)))}
+            "source": src("locations.xlsx", " | ".join(map(str, cells))), "other_sources": []}
 
 
 DELMAR = {

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}New submission | FirstRead{% endblock %}
+{% block main %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Submissions</a><span>New submission</span></nav>
+<h1>New submission</h1>
+<div id="page"><section id="new" class="narrow" data-part>
+  {% if form.error %}<p class="error" role="alert">{{ form.error }}</p>{% endif %}
+  <form data-live method="post" enctype="multipart/form-data">
+    <label for="broker">Broker</label><input id="broker" name="broker" maxlength="120" value="{{ form.broker }}" required>
+    <label for="insured">Insured</label><input id="insured" name="insured" maxlength="160" value="{{ form.insured }}" required>
+    <label for="note">Broker's email</label><textarea id="note" name="note" rows="6">{{ form.note }}</textarea>
+    <label for="files">Files</label><input id="files" name="files" type="file" multiple accept=".pdf,.xlsx,.txt">
+    <p class="muted">PDF, Excel or text, up to 5 MB each. This is a demo, so use made-up information only. The files are sent to an AI model.</p>
+    <button class="go" data-busy="Adding…">Add and read</button>
+  </form>
+</section></div>
+{% endblock %}

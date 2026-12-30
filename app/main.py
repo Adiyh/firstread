@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -6,14 +7,15 @@ from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import broker_email, documents, reading
+from app import broker_email, documents, reading, uploads
 from app.appetite import GUIDE, RULES
 from app.authority import ROLE_NAMES, required_role, why_blocked
 from app.config import settings
@@ -55,6 +57,9 @@ app.mount("/policy-api", policy_app)
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.filters["money"] = lambda v: "Missing" if v is None else f"${v:,.0f}"
 templates.env.globals["rules"] = RULES
+# Changes with the files, so browsers never mix an old script with a new page.
+templates.env.globals["assets"] = hashlib.sha256(
+    b"".join((HERE / "static" / name).read_bytes() for name in ("style.css", "app.js"))).hexdigest()[:10]
 templates.env.filters["role"] = lambda r: ROLE_NAMES.get(r, "System")
 
 
@@ -117,7 +122,7 @@ def queue(request: Request, user: dict = Depends(current_user), db: Session = De
     return templates.TemplateResponse(request, "queue.html", {"user": user, "subs": subs})
 
 
-def render_submission(request, user, sub, policy, error=None, reason="", status_code=200, email=None):
+def render_submission(request, user, sub, policy, error=None, reason="", status_code=200, email=None, reply=None):
     record, policy_down = None, False
     try:
         record = policy.read(sub.reference)
@@ -128,8 +133,8 @@ def render_submission(request, user, sub, policy, error=None, reason="", status_
         "user": user, "sub": sub, "error": error, "reason": reason,
         "needed": required_role(sub.insured_value, sub.appetite),
         "blocked": {a: why_blocked(user["role"], a, sub) for a in ("quote", "refer", "decline")},
-        "record": record, "policy_down": policy_down, "documents": documents.names(sub.reference),
-        "email_needed": broker_email.needed(sub.reading, sub.assessment), "email": email or {},
+        "record": record, "policy_down": policy_down, "documents": documents.load(sub.reference, sub.uploads),
+        "email_needed": broker_email.needed(sub.reading, sub.assessment), "email": email or {}, "reply": reply or {},
         "can_read": user["role"] != "compliance" and sub.status in ("open", "referred"),
     }, status_code=status_code)
 
@@ -154,6 +159,12 @@ def show(reference: str, request: Request, user: dict = Depends(current_user),
     return render_submission(request, user, find(db, reference), policy)
 
 
+@app.get("/submissions/{reference}/progress")
+def progress(reference: str, user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    """A small answer the page can ask for often. It changes when an agent starts or finishes."""
+    return {"state": find(db, reference).run_state}
+
+
 @app.post("/submissions/{reference}/run/{agent}")
 def run_agent(reference: str, agent: Literal["intake", "appetite", "email"], tasks: BackgroundTasks, user: dict = Depends(current_user),
                    db: Session = Depends(get_db)):
@@ -169,10 +180,61 @@ def run_agent(reference: str, agent: Literal["intake", "appetite", "email"], tas
 @app.get("/submissions/{reference}/documents/{name}")
 def open_document(reference: str, name: str, user: dict = Depends(current_user),
                   db: Session = Depends(get_db)):
-    find(db, reference)
-    if name not in documents.names(reference):
+    sub = find(db, reference)
+    doc = next((d for d in documents.load(reference, sub.uploads) if d.name == name), None)
+    if doc is None:
         raise HTTPException(404, "No such document")
-    return FileResponse(documents.SAMPLES / reference / name, filename=name, content_disposition_type="inline")
+    shown = "attachment" if doc.suffix == ".xlsx" else "inline"
+    return Response(doc.content, media_type=uploads.TYPES[doc.suffix], headers={
+        "Content-Disposition": f'{shown}; filename="{doc.name}"', "X-Content-Type-Options": "nosniff"})
+
+
+async def received(request: Request) -> list[tuple[str, bytes]]:
+    """Reads the chosen files, a little past the limit so that oversized ones are noticed.
+
+    Browsers send an empty entry when no file is chosen, so those are skipped.
+    """
+    chosen = (await request.form()).getlist("files")
+    return [(f.filename, await f.read(uploads.MAX_BYTES + 1))
+            for f in chosen if isinstance(f, UploadFile) and f.filename]
+
+
+def start_reading(db: Session, sub: Submission, tasks: BackgroundTasks):
+    if run_id := reading.start(db, sub):
+        tasks.add_task(reading.run, run_id)
+    return RedirectResponse(f"/submissions/{sub.reference}", 303)
+
+
+@app.post("/submissions/{reference}/documents")
+def add_documents(reference: str, request: Request, tasks: BackgroundTasks, note: str = Form(""),
+                  files: list = Depends(received), user: dict = Depends(current_user),
+                  db: Session = Depends(get_db), policy: PolicyClient = Depends(get_policy_client)):
+    sub = find(db, reference)
+    try:
+        uploads.add_reply(db, sub, user, files, note)
+    except uploads.UploadError as exc:
+        db.rollback()
+        return render_submission(request, user, find(db, reference), policy, status_code=422,
+                                 reply={"error": str(exc), "note": note})
+    return start_reading(db, sub, tasks)
+
+
+@app.get("/new")
+def new_page(request: Request, user: dict = Depends(current_user)):
+    return templates.TemplateResponse(request, "new.html", {"user": user, "form": {}})
+
+
+@app.post("/new")
+def new_submission(request: Request, tasks: BackgroundTasks, broker: str = Form(""), insured: str = Form(""),
+                   note: str = Form(""), files: list = Depends(received),
+                   user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    try:
+        sub = uploads.create(db, user, broker, insured, files, note)
+    except uploads.UploadError as exc:
+        db.rollback()
+        return templates.TemplateResponse(request, "new.html", {"user": user, "form": {
+            "error": str(exc), "broker": broker, "insured": insured, "note": note}}, status_code=422)
+    return start_reading(db, sub, tasks)
 
 
 @app.get("/guide")

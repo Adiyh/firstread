@@ -52,7 +52,7 @@ def labelled_facts(facts: dict) -> dict:
     for key, value in facts.items():
         if key in ("locations", "claims"):
             for n, item in enumerate(value):
-                out[f"{key}[{n}]"] = {k: v for k, v in item.items() if k != "source"}
+                out[f"{key}[{n}]"] = {k: v for k, v in item.items() if k not in ("source", "other_sources")}
         else:
             out[key] = value["value"] if isinstance(value, dict) else value
     return out
