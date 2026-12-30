@@ -13,12 +13,12 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import documents, reading
+from app import broker_email, documents, reading
 from app.appetite import GUIDE, RULES
 from app.authority import ROLE_NAMES, required_role, why_blocked
 from app.config import settings
 from app.db import Base, SessionLocal, engine, get_db
-from app.decisions import DecisionError, decide, snapshot
+from app.decisions import DecisionError, approve_email, decide, snapshot
 from app.models import Submission
 from app.policy_api import policy_app
 from app.policy_client import PolicyClient, get_policy_client
@@ -117,7 +117,7 @@ def queue(request: Request, user: dict = Depends(current_user), db: Session = De
     return templates.TemplateResponse(request, "queue.html", {"user": user, "subs": subs})
 
 
-def render_submission(request, user, sub, policy, error=None, reason="", status_code=200):
+def render_submission(request, user, sub, policy, error=None, reason="", status_code=200, email=None):
     record, policy_down = None, False
     try:
         record = policy.read(sub.reference)
@@ -129,6 +129,7 @@ def render_submission(request, user, sub, policy, error=None, reason="", status_
         "needed": required_role(sub.insured_value, sub.appetite),
         "blocked": {a: why_blocked(user["role"], a, sub) for a in ("quote", "refer", "decline")},
         "record": record, "policy_down": policy_down, "documents": documents.names(sub.reference),
+        "email_needed": broker_email.needed(sub.reading, sub.assessment), "email": email or {},
         "can_read": user["role"] != "compliance" and sub.status in ("open", "referred"),
     }, status_code=status_code)
 
@@ -154,7 +155,7 @@ def show(reference: str, request: Request, user: dict = Depends(current_user),
 
 
 @app.post("/submissions/{reference}/run/{agent}")
-def run_agent(reference: str, agent: Literal["intake", "appetite"], tasks: BackgroundTasks, user: dict = Depends(current_user),
+def run_agent(reference: str, agent: Literal["intake", "appetite", "email"], tasks: BackgroundTasks, user: dict = Depends(current_user),
                    db: Session = Depends(get_db)):
     sub = find(db, reference)
     if user["role"] == "compliance" or sub.status not in ("open", "referred"):
@@ -191,6 +192,19 @@ def make_decision(reference: str, request: Request, action: str = Form(""), reas
     if sub.status in ("quoted", "declined"):
         send_to_policy(sub, policy)
     return RedirectResponse(f"/submissions/{reference}", 303)
+
+
+@app.post("/submissions/{reference}/email/{email_id}")
+def send_email(reference: str, email_id: int, request: Request, subject: str = Form(""), body: str = Form(""),
+               user: dict = Depends(current_user), db: Session = Depends(get_db),
+               policy: PolicyClient = Depends(get_policy_client)):
+    sub = find(db, reference)
+    try:
+        approve_email(db, sub, user, email_id, subject, body)
+    except DecisionError as exc:
+        return render_submission(request, user, sub, policy, status_code=422,
+                                 email={"error": str(exc), "subject": subject, "body": body})
+    return RedirectResponse(f"/submissions/{reference}#email", 303)
 
 
 @app.post("/submissions/{reference}/send")

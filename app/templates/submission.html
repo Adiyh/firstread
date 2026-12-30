@@ -10,8 +10,8 @@
 <section>
   <h2>What we know</h2>
   {% set r = sub.reading %}{% set a = sub.assessment %}{% set running = sub.running %}
-  {% if running %}<p role="status">{% if running.agent == "intake" %}The intake agent is reading the documents.{% else %}The appetite agent is checking the guide.{% endif %} This page updates by itself.</p>
-  {% elif sub.failed %}<p class="error" role="alert">The last {{ "reading" if sub.failed.agent == "intake" else "appetite check" }} failed. {{ sub.failed.error }}</p>{% endif %}
+  {% if running %}<p role="status">{% if running.agent == "intake" %}The intake agent is reading the documents.{% elif running.agent == "appetite" %}The appetite agent is checking the guide.{% else %}The email agent is drafting a request to the broker.{% endif %} This page updates by itself.</p>
+  {% elif sub.failed %}<p class="error" role="alert">The last {{ {"intake": "reading", "appetite": "appetite check", "email": "email draft"}[sub.failed.agent] }} failed. {{ sub.failed.error }}</p>{% endif %}
   {% if r %}
   <dl>
     {% for key, label in (("insured_name", "Insured"), ("business", "Business"), ("start_date", "Start date"), ("cover_requested", "Cover"), ("stated_total_value", "Stated total")) %}{% set f = r.facts[key] %}
@@ -57,6 +57,23 @@
   <h2>Needs attention</h2>
   <ul>{% for m in sub.missing %}<li>Missing: {{ m }}</li>{% endfor %}{% for c in r.conflicts %}<li>{{ c }}</li>{% endfor %}{% for u in r.unused %}<li>No facts were taken from {{ u }}. Open it to check nothing was overlooked.</li>{% endfor %}{% if r.problems %}<li>{{ r.problems|length }} of the agent's sources could not be confirmed. They are marked "Check this" and need a person to look.</li>{% endif %}</ul>
 </section>{% endif %}
+{% if email_needed or sub.emails %}<section id="email">
+  <h2>Email to the broker</h2>
+  {% set d = sub.draft %}{% set sent = sub.sent_email %}
+  {% if email.error %}<p class="error" role="alert">{{ email.error }}</p>{% endif %}
+  {% if d and can_read %}
+  <form method="post" action="/submissions/{{ sub.reference }}/email/{{ d.id }}">
+    <p class="muted">To {{ sub.broker }}. Drafted by the email agent. Read it and change anything before you approve it.</p>
+    <label for="subject">Subject</label><input id="subject" name="subject" maxlength="250" value="{{ email.subject or d.subject }}" required>
+    <label for="body">Message</label><textarea id="body" name="body" rows="16" required>{{ email.body or d.body }}</textarea>
+    <div class="actions"><button class="go">Approve and record as sent</button></div>
+    <p class="muted">This demo keeps a record of the email but does not deliver it.</p>
+  </form>
+  {% elif d %}<p class="muted">A draft to {{ sub.broker }} is waiting for approval.</p><p class="message">{{ d.body }}</p>
+  {% elif not sent and not running %}<p>No email has been drafted yet.</p>{% endif %}
+  {% if can_read and email_needed and not running %}<form method="post" action="/submissions/{{ sub.reference }}/run/email"><button>{{ "Draft again" if d else ("Draft another" if sent else "Draft an email") }}</button></form>{% endif %}
+  {% if sent %}<h3>Recorded as sent by {{ sent.sent_by }}, {{ sent.sent_at.strftime("%b %d, %Y %H:%M") }} UTC</h3><details><summary>{{ sent.subject }}</summary><p class="message">{{ sent.body }}</p></details>{% endif %}
+</section>{% endif %}
 {% if a %}<section>
   <h2>Appetite check</h2>
   <p class="muted">Guide {{ a.guide_version }}. {{ a.rules|selectattr("result", "equalto", "meets")|list|length }} of {{ a.rules|length }} rules met.</p>
@@ -84,6 +101,7 @@
     <time>{{ e.created_at.strftime("%b %d, %Y %H:%M") }} UTC</time>
     {% if e.reason %}<p>{{ e.reason }}</p>{% endif %}
     {% set then = (e.snapshot.assessment or {}).recommendation %}{% if then and e.action in ("quoted", "declined", "referred") and {"quoted": "quote", "declined": "decline", "referred": "refer"}[e.action] != then.action %}<p class="muted">This differs from the agents' recommendation, which was to {{ then.action }}.</p>{% endif %}
+    {% if e.snapshot.email %}<p class="muted">To {{ e.snapshot.email.to }}. {{ "Edited before sending." if e.snapshot.email.edited else "Sent as drafted by the agent." }}</p><details><summary>{{ e.snapshot.email.subject }}</summary><p class="message">{{ e.snapshot.email.body }}</p></details>{% endif %}
     <details><summary>What we knew then</summary><dl>
       <dt>Insured value</dt><dd>{{ e.snapshot.insured_value|money }}</dd>
       <dt>Start date</dt><dd>{{ e.snapshot.start_date or "Missing" }}</dd>

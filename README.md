@@ -6,12 +6,12 @@ Built for Tarnfield Commercial Insurance, a fictional client.
 
 ## Status
 
-Working: sign-in by role, the submission queue, the intake and appetite agents, a
+Working: sign-in by role, the submission queue, the intake, appetite and email agents, a
 recommendation with reasons, quote/refer/decline with
 authority limits, the audit record, the appetite guide page, and a stand-in policy system reached
 over HTTP.
 
-Not built yet: broker emails for missing details, corrections by an assistant,
+Not built yet: corrections by an assistant,
 and document upload.
 
 ## How the intake agent works
@@ -43,6 +43,17 @@ The audit record keeps the facts, sources, model, token count, cost and a SHA-25
 
 A person makes every decision. If it differs from the recommendation, the audit record says so.
 No quote is possible until the appetite check has run.
+
+## How the email agent works
+
+1. Plain code lists what must be asked: every missing detail and every conflict.
+2. The model words the questions, and may add one where a guide rule could not be judged.
+3. Plain code checks that every point is asked exactly once with its dollar amounts, and that no
+   internal wording such as the guide or a likely decision appears. A draft that fails twice is dropped.
+4. An assistant or underwriter edits and approves it. The audit record keeps the text, who approved
+   it and whether it was edited.
+
+This demo records the email as sent but does not deliver it.
 
 ## Run it (Windows PowerShell)
 

@@ -31,3 +31,4 @@ button:disabled { border-color:var(--line); color:#6d7c7e; cursor:not-allowed; }
 h3 { font-size:15px; margin:20px 0 4px; } ul { margin:0 0 12px; padding-left:20px; }
 section .scroll { border:0; } section th, section td { padding:10px 12px 10px 0; } .go { background:var(--teal); color:#fff; }
 .rec { font-size:20px; font-weight:700; margin:0 0 8px; } .rec small { font-weight:400; margin-top:2px; } section .muted + h2 { margin-top:24px; }
+.message { white-space:pre-wrap; } #email form + form { margin-top:12px; }

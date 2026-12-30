@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 
 import httpx
 import pytest
@@ -49,6 +50,13 @@ def judged(**changes):
     return {"rules": rules}
 
 
+def written(sent, **changes):
+    """An acceptable email answer for whatever points were asked."""
+    points = re.findall(r"^(\d+)\. (.+)$", sent["messages"][1]["content"], re.M)
+    return {"opening": "Thank you for sending this.", "closing": "Thank you.", "other_questions": [],
+            "requests": [{"point": int(n), "question": f"Please help with: {p}"} for n, p in points], **changes}
+
+
 class FakeModel(httpx.Client):
     """Answers like OpenRouter, without a network."""
 
@@ -60,8 +68,11 @@ class FakeModel(httpx.Client):
             if status != 200 or body is not None:
                 return httpx.Response(status, json=body or {"error": {"code": status}})
             wanted = self.calls[-1]["response_format"]["json_schema"]["name"]
-            fits = self.answers and ("rules" in self.answers[0]) == (wanted == "assessment")
-            answer = self.answers.pop(0) if fits else judged()
+            key = {"assessment": "rules", "email": "requests", "submission": "locations"}[wanted]
+            if self.answers and key in self.answers[0]:
+                answer = self.answers.pop(0)
+            else:
+                answer = judged() if wanted == "assessment" else written(self.calls[-1])
             return httpx.Response(200, json={
                 "id": "gen-1", "model": "fake",
                 "choices": [{"finish_reason": finish_reason, "message": {"content": json.dumps(answer)}}],
@@ -182,10 +193,10 @@ def test_reading_from_the_page_saves_facts_and_audit(client, sign_in, db, monkey
     assert "locations.xlsx, Locations row 4" in page and "Year built for 1200 Summit Road" in page
     sub = get_sub(db)
     assert sub.insured_value == 18_400_000 and sub.start_date.isoformat() == "2027-03-01"
-    event = sub.events[-2]
+    event = sub.events[-3]
     assert (event.action, event.actor) == ("read", "Intake agent")
-    assert (sub.events[-1].action, sub.appetite) == ("checked", "exception")
-    assert "Refer" in page and "About BLD-4." in page and "Checked by" in page
+    assert (sub.events[-2].action, sub.appetite) == ("checked", "exception")
+    assert "Refer" in page and "About BLD-4." in page and "Checked by" in page and "Please help with: Missing: Year built" in page
     assert len(event.snapshot["reading"]["documents"]) == 4
     sign_in("underwriter")
     client.post("/submissions/FR-1001/decision", data={"action": "decline", "reason": "Test"})

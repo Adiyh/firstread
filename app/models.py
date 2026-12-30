@@ -32,6 +32,16 @@ class Submission(Base):
     events: Mapped[list["AuditEvent"]] = relationship(order_by="AuditEvent.id")
     runs: Mapped[list["AgentRun"]] = relationship(order_by="AgentRun.id")
 
+    emails: Mapped[list["BrokerEmail"]] = relationship(order_by="BrokerEmail.id")
+
+    @property
+    def draft(self) -> "BrokerEmail | None":
+        return next((e for e in reversed(self.emails) if e.status == "draft"), None)
+
+    @property
+    def sent_email(self) -> "BrokerEmail | None":
+        return next((e for e in reversed(self.emails) if e.status == "sent"), None)
+
     def _runs(self, agent: str) -> list["AgentRun"]:
         return [r for r in self.runs if r.agent == agent]
 
@@ -87,6 +97,21 @@ class AgentRun(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     started_at: Mapped[datetime] = mapped_column(default=now)
     finished_at: Mapped[datetime | None]
+
+
+class BrokerEmail(Base):
+    __tablename__ = "broker_emails"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submission_id: Mapped[int] = mapped_column(ForeignKey("submissions.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, sent, replaced
+    subject: Mapped[str] = mapped_column(String(250))
+    body: Mapped[str] = mapped_column(Text)
+    drafted_body: Mapped[str] = mapped_column(Text)  # What the agent wrote, before any edits.
+    points: Mapped[list] = mapped_column(JSON, default=list)
+    sent_by: Mapped[str | None] = mapped_column(String(80))
+    sent_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=now)
 
 
 class PolicyRecord(Base):
