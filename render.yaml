@@ -19,4 +19,5 @@ services:
       - { key: POLICY_API_KEY, generateValue: true }
       - { key: DEMO_PASSWORD, sync: false }
       - { key: POLICY_API_URL, sync: false }  # https://<your app>/policy-api
-      - { key: ANTHROPIC_API_KEY, sync: false }
+      - { key: OPENROUTER_API_KEY, sync: false }
+      - { key: OPENROUTER_MODEL, value: google/gemini-3.8-flash }

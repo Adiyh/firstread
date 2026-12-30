@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     demo_password: str = DEV_VALUES["demo_password"]
     policy_api_url: str = "http://127.0.0.1:8100/policy-api"
     policy_api_key: str = DEV_VALUES["policy_api_key"]
-    anthropic_api_key: str = ""
+    openrouter_api_key: str = ""
+    openrouter_model: str = "google/gemini-3.8-flash"
 
     @property
     def is_production(self) -> bool:

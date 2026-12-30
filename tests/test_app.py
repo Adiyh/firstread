@@ -32,7 +32,7 @@ def test_queue_lists_samples(client, sign_in):
     assert "Delmar Print Works" in client.get("/").text
 
 
-def test_decline_is_recorded_and_reaches_policy_system(client, sign_in, db):
+def test_decline_is_recorded_and_reaches_policy_system(client, sign_in, db, facts):
     sign_in("underwriter")
     page = post(client, "FR-1002", "decline", "Too much timber")
     assert page.status_code == 200 and "Saved as record" in page.text
@@ -42,7 +42,7 @@ def test_decline_is_recorded_and_reaches_policy_system(client, sign_in, db):
     assert post(client, "FR-1002", "decline").status_code == 422
 
 
-def test_quote_needs_appetite_check_then_authority(client, sign_in, db):
+def test_quote_needs_appetite_check_then_authority(client, sign_in, db, facts):
     sign_in("underwriter")
     assert post(client, "FR-1002", "quote").status_code == 422
     for ref in ("FR-1001", "FR-1002"):
@@ -54,7 +54,7 @@ def test_quote_needs_appetite_check_then_authority(client, sign_in, db):
     assert get_sub(db, "FR-1001").status == "open"
 
 
-def test_referral_moves_file_up(client, sign_in, db):
+def test_referral_moves_file_up(client, sign_in, db, facts):
     sign_in("underwriter")
     assert post(client, "FR-1003", "refer").status_code == 200
     assert get_sub(db, "FR-1003").referred_to == "chief_underwriting_officer"

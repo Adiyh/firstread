@@ -1,0 +1,28 @@
+{
+  "title": "Tarnfield appetite guide (demo version)",
+  "version": "2026-Q4",
+  "effective": "2026-10-01",
+  "note": "Written for this demo. Anything that does not meet a rule is an exception, and every exception is referred, whatever its size.",
+  "sections": [
+    {"title": "Industries", "rules": [
+      {"id": "IND-1", "text": "Accepted: light manufacturing, commercial printing, metal machining, food processing, warehousing, self storage, offices, retail and hotels."},
+      {"id": "IND-2", "text": "Furniture and upholstery manufacturing is accepted only where every production building has sprinklers."},
+      {"id": "IND-3", "text": "Hotels are accepted only where every building with guest rooms has sprinklers."},
+      {"id": "IND-4", "text": "Cold storage is accepted only where the building does not use combustible insulated panels."},
+      {"id": "IND-5", "text": "Not accepted: explosives, chemical manufacturing, waste recycling, sawmills and nightclubs."}
+    ]},
+    {"title": "Buildings", "rules": [
+      {"id": "BLD-1", "text": "Accepted construction: fire resistive, masonry non-combustible, non-combustible and joisted masonry."},
+      {"id": "BLD-2", "text": "Frame construction is not accepted."},
+      {"id": "BLD-3", "text": "Buildings must have been built in 1970 or later."},
+      {"id": "BLD-4", "text": "Joisted masonry buildings insured for more than $5,000,000 must have sprinklers."}
+    ]},
+    {"title": "States", "rules": [
+      {"id": "STA-1", "text": "Accepted states: Illinois, Indiana, Iowa, Kentucky, Michigan, Minnesota, Missouri, North Carolina, Ohio, Pennsylvania, Tennessee, Virginia and Wisconsin."}
+    ]},
+    {"title": "Claims", "rules": [
+      {"id": "CLM-1", "text": "Claims history must cover the last five years."},
+      {"id": "CLM-2", "text": "No more than three claims in five years, and no single claim above $250,000."}
+    ]}
+  ]
+}

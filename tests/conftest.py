@@ -7,13 +7,16 @@ _dir = tempfile.mkdtemp(prefix="firstread-test-")
 os.environ.update(
     ENVIRONMENT="development", DATABASE_URL=os.environ.get("TEST_DATABASE_URL", f"sqlite:///{_dir}/test.db"), SECRET_KEY="test",
     DEMO_PASSWORD="test-password", POLICY_API_KEY="test-key",
+    OPENROUTER_API_KEY="not-a-real-key",
 )
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from app.db import Base, SessionLocal, engine
 from app.main import app
+from app.models import Submission
 from app.policy_api import policy_app
 from app.policy_client import PolicyClient, get_policy_client
 
@@ -32,6 +35,14 @@ def client():
 def db(client):
     with SessionLocal() as session:
         yield session
+
+
+@pytest.fixture
+def facts(db):
+    """Fills in what the intake agent would have found, for tests about decisions."""
+    for ref, value in (("FR-1001", 18_400_000), ("FR-1002", 7_900_000), ("FR-1003", 65_500_000)):
+        db.execute(update(Submission).where(Submission.reference == ref).values(insured_value=value))
+    db.commit()
 
 
 @pytest.fixture

@@ -22,6 +22,7 @@ def snapshot(sub: Submission) -> dict:
         "missing": list(sub.missing),
         "appetite": sub.appetite,
         "guide_version": sub.guide_version,
+        "reading": sub.reading,
     }
 
 

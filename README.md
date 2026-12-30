@@ -6,11 +6,29 @@ Built for Tarnfield Commercial Insurance, a fictional client.
 
 ## Status
 
-Working: sign-in by role, the submission queue, quote/refer/decline with authority limits,
-the audit record, and a stand-in policy system reached over HTTP.
+Working: sign-in by role, the submission queue, the intake agent, quote/refer/decline with
+authority limits, the audit record, the appetite guide page, and a stand-in policy system reached
+over HTTP.
 
-Not built yet: the agents (intake, checking, appetite), document upload and the appetite guide.
-Until the appetite check exists, the app does not allow a quote.
+Not built yet: the appetite check, broker emails for missing details, corrections by an assistant,
+and document upload. Until the appetite check exists, the app does not allow a quote.
+
+## How the intake agent works
+
+1. A model on OpenRouter reads the broker's PDFs, spreadsheet and email, and returns facts in a fixed structure.
+   Every fact, location and claim carries a quote from its source.
+2. Plain code looks for each quote in the named document and checks that totals, building values,
+   years built and claim amounts appear in it.
+3. Anything that fails goes back to the model once. What still fails is marked "Check this" on screen.
+4. Plain code, not the model, lists missing details, compares totals and picks the authority level.
+
+The check proves that a quote is real and holds the recorded number. It does not prove that the model
+understood the words around it, so a person still reviews the file.
+
+The model is set by `OPENROUTER_MODEL`. `python -m scripts.compare_models` runs the samples through
+several models and shows accuracy, cost and time. It spends real credit.
+
+The audit record keeps the facts, sources, model, token count, cost and a SHA-256 fingerprint of each document.
 
 ## Run it (Windows PowerShell)
 
@@ -19,7 +37,7 @@ Until the appetite check exists, the app does not allow a quote.
     Copy-Item .env.example .env
     .venv\Scripts\python -m uvicorn app.main:app --port 8100
 
-Open http://127.0.0.1:8100. The local password is `DEMO_PASSWORD` in `.env`.
+Set `OPENROUTER_API_KEY` in `.env` to use the intake agent. Then open http://127.0.0.1:8100. The local password is `DEMO_PASSWORD` in `.env`.
 
 Tests: `.venv\Scripts\python -m pytest`. They use SQLite;
 set `TEST_DATABASE_URL` to a throwaway Postgres database to run them there (its tables are dropped).
@@ -39,5 +57,7 @@ set `TEST_DATABASE_URL` to a throwaway Postgres database to run them there (its 
 - A policy record is created when a file is quoted or declined.
 - Of the three working days to a first response: 8 hours inbox, 1 hour keying and checks,
   7 hours waiting on the broker, 8 hours underwriter queue. To be tested in a pilot.
+- If the application and the schedule disagree on insured value, the higher figure sets the authority level.
+- The appetite guide in `app/guide.json` is a short demo version of the client's 22-page PDF.
 - Average premium is $50,000, tested at $25,000 and $75,000.
 - Sample submissions are made up. Delmar Print Works follows the client brief.

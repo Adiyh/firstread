@@ -30,6 +30,16 @@ class Submission(Base):
     received_at: Mapped[datetime] = mapped_column(default=now)
 
     events: Mapped[list["AuditEvent"]] = relationship(order_by="AuditEvent.id")
+    runs: Mapped[list["AgentRun"]] = relationship(order_by="AgentRun.id")
+
+    @property
+    def last_run(self) -> "AgentRun | None":
+        return self.runs[-1] if self.runs else None
+
+    @property
+    def reading(self) -> dict | None:
+        """The latest finished reading by the intake agent."""
+        return next((r.result for r in reversed(self.runs) if r.status == "done"), None)
 
 
 class AuditEvent(Base):
@@ -45,6 +55,19 @@ class AuditEvent(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submission_id: Mapped[int] = mapped_column(ForeignKey("submissions.id"), index=True)
+    agent: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running, done, failed
+    result: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(default=now)
+    finished_at: Mapped[datetime | None]
 
 
 class PolicyRecord(Base):

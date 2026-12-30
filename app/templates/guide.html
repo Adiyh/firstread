@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Appetite guide | FirstRead{% endblock %}
+{% block main %}
+<h1>{{ guide.title }}</h1>
+<p class="muted">Version {{ guide.version }}, in effect from {{ guide.effective }}. {{ guide.note }}</p>
+{% for s in guide.sections %}<section><h2>{{ s.title }}</h2><dl>{% for r in s.rules %}<dt>{{ r.id }}</dt><dd>{{ r.text }}</dd>{% endfor %}</dl></section>{% endfor %}
+{% endblock %}

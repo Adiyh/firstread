@@ -28,3 +28,5 @@ button:disabled { border-color:var(--line); color:#6d7c7e; cursor:not-allowed; }
 .events time { font-size:14px; margin-left:8px; } .events p { margin:4px 0; } summary { cursor:pointer; color:var(--teal); font-size:14px; } details dl { margin-top:8px; }
 :focus-visible { outline:3px solid #e0a030; outline-offset:2px; }
 @media (max-width:760px) { .cols { grid-template-columns:1fr; } main { padding:16px; } .who { margin-left:0; } }
+h3 { font-size:15px; margin:20px 0 4px; } ul { margin:0 0 12px; padding-left:20px; }
+section .scroll { border:0; } section th, section td { padding:10px 12px 10px 0; } .go { background:var(--teal); color:#fff; }

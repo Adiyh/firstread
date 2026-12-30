@@ -1,17 +1,19 @@
+import json
 import logging
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
+from app import documents, reading
 from app.authority import ROLE_NAMES, required_role, why_blocked
 from app.config import settings
 from app.db import Base, SessionLocal, engine, get_db
@@ -23,6 +25,8 @@ from app.seed import seed
 
 log = logging.getLogger("firstread")
 HERE = Path(__file__).parent
+
+GUIDE = json.loads((HERE / "guide.json").read_text(encoding="utf-8"))
 
 # Demo sign-ins, one per role. They share the password in DEMO_PASSWORD.
 USERS = {
@@ -39,6 +43,7 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         seed(db)
+        reading.fail_interrupted(db)
     yield
 
 
@@ -123,7 +128,8 @@ def render_submission(request, user, sub, policy, error=None, reason="", status_
         "user": user, "sub": sub, "error": error, "reason": reason,
         "needed": required_role(sub.insured_value, sub.appetite),
         "blocked": {a: why_blocked(user["role"], a, sub) for a in ("quote", "refer", "decline")},
-        "record": record, "policy_down": policy_down,
+        "record": record, "policy_down": policy_down, "documents": documents.names(sub.reference),
+        "can_read": user["role"] != "compliance" and sub.status in ("open", "referred"),
     }, status_code=status_code)
 
 
@@ -145,6 +151,32 @@ def send_to_policy(sub: Submission, policy: PolicyClient) -> bool:
 def show(reference: str, request: Request, user: dict = Depends(current_user),
          db: Session = Depends(get_db), policy: PolicyClient = Depends(get_policy_client)):
     return render_submission(request, user, find(db, reference), policy)
+
+
+@app.post("/submissions/{reference}/read")
+def read_documents(reference: str, tasks: BackgroundTasks, user: dict = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    sub = find(db, reference)
+    if user["role"] == "compliance" or sub.status not in ("open", "referred"):
+        raise HTTPException(403, "This submission can't be read again")
+    run_id = reading.start(db, sub)
+    if run_id:
+        tasks.add_task(reading.run, run_id)
+    return RedirectResponse(f"/submissions/{reference}", 303)
+
+
+@app.get("/submissions/{reference}/documents/{name}")
+def open_document(reference: str, name: str, user: dict = Depends(current_user),
+                  db: Session = Depends(get_db)):
+    find(db, reference)
+    if name not in documents.names(reference):
+        raise HTTPException(404, "No such document")
+    return FileResponse(documents.SAMPLES / reference / name, filename=name, content_disposition_type="inline")
+
+
+@app.get("/guide")
+def guide(request: Request, user: dict = Depends(current_user)):
+    return templates.TemplateResponse(request, "guide.html", {"user": user, "guide": GUIDE})
 
 
 @app.post("/submissions/{reference}/decision")
