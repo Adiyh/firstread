@@ -45,9 +45,9 @@
 </section>
 </div>
 {% if r %}
-{% if sub.missing or r.conflicts or r.problems %}<section>
+{% if sub.missing or r.conflicts or r.problems or r.unused %}<section>
   <h2>Needs attention</h2>
-  <ul>{% for m in sub.missing %}<li>Missing: {{ m }}</li>{% endfor %}{% for c in r.conflicts %}<li>{{ c }}</li>{% endfor %}{% if r.problems %}<li>{{ r.problems|length }} of the agent's sources could not be confirmed. They are marked "Check this" and need a person to look.</li>{% endif %}</ul>
+  <ul>{% for m in sub.missing %}<li>Missing: {{ m }}</li>{% endfor %}{% for c in r.conflicts %}<li>{{ c }}</li>{% endfor %}{% for u in r.unused %}<li>No facts were taken from {{ u }}. Open it to check nothing was overlooked.</li>{% endfor %}{% if r.problems %}<li>{{ r.problems|length }} of the agent's sources could not be confirmed. They are marked "Check this" and need a person to look.</li>{% endif %}</ul>
 </section>{% endif %}
 {% if r.facts.locations %}<section>
   <h2>Locations</h2>

@@ -108,7 +108,8 @@ def test_conflicting_totals_use_the_higher_value(docs):
 def test_empty_submission_lists_what_is_missing():
     facts = intake.Intake.model_validate(changed(
         start_date=None, stated_total_value=None, locations=[], claims_history_provided=False, claims=[]))
-    assert intake.find_missing(facts) == ["Start date", "Schedule of locations and values", "Claims history"]
+    assert intake.find_missing(facts) == [
+        "Start date", "Total insured value on the application", "Schedule of locations and values", "Claims history"]
     assert intake.insured_value(facts) is None
 
 
@@ -140,6 +141,18 @@ def test_request_asks_for_strict_output_and_sends_pdfs(docs):
     assert schema["schema"]["additionalProperties"] is False
     files = [b["file"]["filename"] for b in sent["messages"][1]["content"] if b["type"] == "file"]
     assert files == ["application.pdf", "claims-history.pdf"]
+    texts = " ".join(b["text"] for b in sent["messages"][1]["content"] if b["type"] == "text")
+    assert "Document: application.pdf" in texts and "$18,400,000" in texts
+
+
+def test_overlooked_application_is_reported(docs):
+    """What the first live reading did: it took everything from the email."""
+    email = {k: {"value": v, "source": src("email.txt", q)} for k, v, q in (
+        ("insured_name", "Delmar Print Works", "Delmar Print Works"), ("business", "Commercial printer", "commercial printer"),
+        ("start_date", "2027-03-01", "March 1, 2027"))}
+    result = intake.read_submission(docs, FakeModel(changed(**email, cover_requested=None, stated_total_value=None)))
+    assert result["unused"] == ["application.pdf"]
+    assert result["missing"][:2] == ["Cover requested", "Total insured value on the application"]
 
 
 def get_sub(db, ref="FR-1001"):

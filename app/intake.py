@@ -21,7 +21,9 @@ Commercial Insurance. Record what the broker's documents say so that an underwri
 would rather see a gap than a guess.
 - Every source needs the document's title and a quote copied exactly from it. For PDFs and emails, \
 quote the shortest text that shows the value. For spreadsheets, quote the whole row as shown, \
-without its [label].
+without its [label]. Labels such as [page 1] are ours, not part of the document.
+- Read every document. Take the insured, business, start date, cover and stated total from the \
+application where it has them, and from the email only where it does not.
 - If documents disagree, record each one's own value in its own field. Do not reconcile them.
 - List one location per building in the schedule. Leave total rows out.
 - claims_history_provided is true when a claims history was supplied, even if it reports no claims. \
@@ -141,6 +143,7 @@ def insured_value(intake: Intake) -> int | None:
 def find_missing(intake: Intake) -> list[str]:
     missing = [label for name, label in (
         ("insured_name", "Insured name"), ("business", "Business description"), ("start_date", "Start date"),
+        ("cover_requested", "Cover requested"), ("stated_total_value", "Total insured value on the application"),
     ) if getattr(intake, name) is None]
     if not intake.locations:
         missing.append("Schedule of locations and values")
@@ -159,6 +162,12 @@ def find_conflicts(intake: Intake) -> list[str]:
     if stated and scheduled is not None and stated.value != scheduled:
         return [f"The application states ${stated.value:,} in total, but the schedule adds up to ${scheduled:,}."]
     return []
+
+
+def find_unused(intake: Intake, docs: list[Document]) -> list[str]:
+    """Documents that no fact came from, which may mean the agent overlooked them."""
+    used = {source.document for _, source, _ in sourced_items(intake)}
+    return [d.name for d in docs if d.name not in used and d.path.suffix != ".txt"]
 
 
 def _ask(http, messages, model):
@@ -192,8 +201,8 @@ def read_submission(docs: list[Document], http=None, model: str | None = None) -
             if not problems or attempt == MAX_ATTEMPTS:
                 break
             messages += [{"role": "assistant", "content": answer["text"]}, {"role": "user", "content":
-                         "These sources failed a check against the documents. Correct them, or use null where "
-                         "the documents do not state the value. Return the full record again.\n"
+                         "These sources failed a check against the documents. Correct the document title or quote. "
+                         "Use null only if no document states the value. Return the full record again.\n"
                          + json.dumps(problems, indent=1)}]
     return {
         "facts": intake.model_dump(mode="json"),
@@ -201,6 +210,7 @@ def read_submission(docs: list[Document], http=None, model: str | None = None) -
         "problems": problems,
         "missing": find_missing(intake),
         "conflicts": find_conflicts(intake),
+        "unused": find_unused(intake, docs),
         "insured_value": insured_value(intake),
         "documents": [{"name": d.name, "sha256": d.sha256} for d in docs],
         "model": answer["model"],

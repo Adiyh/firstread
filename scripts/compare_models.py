@@ -14,7 +14,7 @@ EXPECTED = {
     "FR-1001": (18_400_000, ["Year built for 1200 Summit Road, Akron"], 0, 3, 1),
     "FR-1002": (7_900_000, [], 0, 2, 0),
     "FR-1003": (65_500_000, [], 1, 4, 2),
-    "FR-1004": (None, ["Schedule of locations and values", "Claims history"], 0, 0, 0),
+    "FR-1004": (None, ["Total insured value on the application", "Schedule of locations and values", "Claims history"], 0, 0, 0),
 }
 
 

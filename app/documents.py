@@ -51,15 +51,19 @@ def load(reference: str) -> list[Document]:
 
 
 def content_blocks(docs: list[Document]) -> list[dict]:
-    """PDFs go to the model as they are, so layout survives. Everything else goes as labelled text."""
+    """Every document goes as labelled text, the same text quotes are checked against.
+
+    PDFs are also attached as they are, for layout and scans. The text means a model or
+    provider that handles attachments badly still sees what a PDF says.
+    """
     blocks = []
     for doc in docs:
+        text = doc.as_text() if any(doc.places.values()) else "(No readable text. See the attached file.)"
+        blocks.append({"type": "text", "text": f"Document: {doc.name}\n{text}"})
         if doc.path.suffix == ".pdf":
             data = base64.standard_b64encode(doc.path.read_bytes()).decode()
             blocks.append({"type": "file", "file": {
                 "filename": doc.name, "file_data": f"data:application/pdf;base64,{data}"}})
-        else:
-            blocks.append({"type": "text", "text": f"Document: {doc.name}\n{doc.as_text()}"})
     return blocks
 
 
