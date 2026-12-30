@@ -6,12 +6,13 @@ Built for Tarnfield Commercial Insurance, a fictional client.
 
 ## Status
 
-Working: sign-in by role, the submission queue, the intake agent, quote/refer/decline with
+Working: sign-in by role, the submission queue, the intake and appetite agents, a
+recommendation with reasons, quote/refer/decline with
 authority limits, the audit record, the appetite guide page, and a stand-in policy system reached
 over HTTP.
 
-Not built yet: the appetite check, broker emails for missing details, corrections by an assistant,
-and document upload. Until the appetite check exists, the app does not allow a quote.
+Not built yet: broker emails for missing details, corrections by an assistant,
+and document upload.
 
 ## How the intake agent works
 
@@ -29,6 +30,19 @@ The model is set by `OPENROUTER_MODEL`. `python -m scripts.compare_models` runs 
 several models and shows accuracy, cost and time. It spends real credit.
 
 The audit record keeps the facts, sources, model, token count, cost and a SHA-256 fingerprint of each document.
+
+## How the appetite agent works
+
+1. The model judges every rule in the guide as met, exception or can't tell, and lists the facts it used.
+2. Plain code repeats the rules that are only arithmetic or lookups: states, year built, sprinklers in
+   large joisted masonry buildings, and claim counts and sizes. If they disagree, the agent gets one
+   more try, then the code's answer is used and marked on screen.
+3. A skipped rule, an unknown rule or an invented fact never counts as met.
+4. Plain code turns the results into a recommendation: decline if the business or state is not
+   accepted, refer for any other exception, hold if something is missing or unclear, otherwise quote.
+
+A person makes every decision. If it differs from the recommendation, the audit record says so.
+No quote is possible until the appetite check has run.
 
 ## Run it (Windows PowerShell)
 
@@ -52,7 +66,8 @@ set `TEST_DATABASE_URL` to a throwaway Postgres database to run them there (its 
 ## Assumptions
 
 - Declining needs no value limit: any underwriter can decline, unless the file was referred above them.
-- An appetite exception goes to at least a senior underwriter.
+- An appetite exception, or a file that can't be shown to fit the guide, needs at least a senior underwriter to quote.
+- Business in an industry or state the guide does not accept is recommended for decline. An underwriter can still refer it.
 - A referral goes one level up, or higher if the insured value needs it.
 - A policy record is created when a file is quoted or declined.
 - Of the three working days to a first response: 8 hours inbox, 1 hour keying and checks,

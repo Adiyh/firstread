@@ -28,8 +28,8 @@ def required_role(insured_value: int | None, appetite: str | None) -> str | None
     if insured_value is None:
         return None
     role = role_for_value(insured_value)
-    # Assumption: a referred appetite exception goes to at least a senior underwriter.
-    if appetite == "exception" and role == UNDERWRITER:
+    # Assumption: an exception, or a file we can't show fits the guide, needs a senior underwriter.
+    if appetite in ("exception", "unclear") and role == UNDERWRITER:
         return SENIOR
     return role
 

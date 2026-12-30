@@ -1,8 +1,8 @@
-import json
 import logging
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import documents, reading
+from app.appetite import GUIDE, RULES
 from app.authority import ROLE_NAMES, required_role, why_blocked
 from app.config import settings
 from app.db import Base, SessionLocal, engine, get_db
@@ -25,8 +26,6 @@ from app.seed import seed
 
 log = logging.getLogger("firstread")
 HERE = Path(__file__).parent
-
-GUIDE = json.loads((HERE / "guide.json").read_text(encoding="utf-8"))
 
 # Demo sign-ins, one per role. They share the password in DEMO_PASSWORD.
 USERS = {
@@ -55,6 +54,7 @@ app.mount("/policy-api", policy_app)
 
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.filters["money"] = lambda v: "Missing" if v is None else f"${v:,.0f}"
+templates.env.globals["rules"] = RULES
 templates.env.filters["role"] = lambda r: ROLE_NAMES.get(r, "System")
 
 
@@ -153,13 +153,13 @@ def show(reference: str, request: Request, user: dict = Depends(current_user),
     return render_submission(request, user, find(db, reference), policy)
 
 
-@app.post("/submissions/{reference}/read")
-def read_documents(reference: str, tasks: BackgroundTasks, user: dict = Depends(current_user),
+@app.post("/submissions/{reference}/run/{agent}")
+def run_agent(reference: str, agent: Literal["intake", "appetite"], tasks: BackgroundTasks, user: dict = Depends(current_user),
                    db: Session = Depends(get_db)):
     sub = find(db, reference)
     if user["role"] == "compliance" or sub.status not in ("open", "referred"):
-        raise HTTPException(403, "This submission can't be read again")
-    run_id = reading.start(db, sub)
+        raise HTTPException(403, "The agents can't run on this submission")
+    run_id = reading.start(db, sub, agent)
     if run_id:
         tasks.add_task(reading.run, run_id)
     return RedirectResponse(f"/submissions/{reference}", 303)

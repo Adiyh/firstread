@@ -11,6 +11,7 @@ from app.authority import CUO, SENIOR, UNDERWRITER, referral_target, required_ro
     (50_000_000, "within", SENIOR),
     (50_000_001, "within", CUO),
     (1, "exception", SENIOR),
+    (1, "unclear", SENIOR),
     (60_000_000, "exception", CUO),
     (None, "within", None),
 ])

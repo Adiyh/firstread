@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ sub.insured }} | FirstRead{% endblock %}
-{% block head %}{% if sub.last_run and sub.last_run.status == "running" %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block head %}{% if sub.running %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
 {% macro source(sub, r, key, s) %}<small>{% if key in r.places %}<a href="/submissions/{{ sub.reference }}/documents/{{ s.document }}" target="_blank" title="{{ s.quote }}">{{ s.document }}, {{ r.places[key] }}</a>{% else %}<span class="error">Check this.</span> {{ r.problems[key] }}{% endif %}</small>{% endmacro %}
 {% block main %}
 <p><a href="/">All submissions</a></p>
@@ -9,9 +9,9 @@
 <div class="cols">
 <section>
   <h2>What we know</h2>
-  {% set r = sub.reading %}{% set last = sub.last_run %}
-  {% if last and last.status == "running" %}<p role="status">The intake agent is reading the documents. This page updates by itself.</p>
-  {% elif last and last.status == "failed" %}<p class="error" role="alert">The last reading failed. {{ last.error }}</p>{% endif %}
+  {% set r = sub.reading %}{% set a = sub.assessment %}{% set running = sub.running %}
+  {% if running %}<p role="status">{% if running.agent == "intake" %}The intake agent is reading the documents.{% else %}The appetite agent is checking the guide.{% endif %} This page updates by itself.</p>
+  {% elif sub.failed %}<p class="error" role="alert">The last {{ "reading" if sub.failed.agent == "intake" else "appetite check" }} failed. {{ sub.failed.error }}</p>{% endif %}
   {% if r %}
   <dl>
     {% for key, label in (("insured_name", "Insured"), ("business", "Business"), ("start_date", "Start date"), ("cover_requested", "Cover"), ("stated_total_value", "Stated total")) %}{% set f = r.facts[key] %}
@@ -20,12 +20,20 @@
     <dt>Can quote</dt><dd>{% if needed %}{{ needed|role }}{% else %}Unknown until we have the insured value{% endif %}</dd>
     <dt>Appetite check</dt><dd>{% if sub.appetite %}{{ sub.appetite|capitalize }}, guide {{ sub.guide_version or "version not recorded" }}{% else %}Not done{% endif %}</dd>
   </dl>
-  {% elif not last or last.status != "running" %}<p>Nobody has read the documents yet.</p>{% endif %}
+  {% elif not running %}<p>Nobody has read the documents yet.</p>{% endif %}
   <h3>Documents</h3>
   <ul>{% for d in documents %}<li><a href="/submissions/{{ sub.reference }}/documents/{{ d }}" target="_blank">{{ d }}</a></li>{% endfor %}</ul>
-  {% if can_read and not (last and last.status == "running") %}<form method="post" action="/submissions/{{ sub.reference }}/read"><button {% if not r %}class="go"{% endif %}>{{ "Read again" if r else "Read documents" }}</button></form>{% endif %}
+  {% if can_read and not running %}<div class="actions"><form method="post" action="/submissions/{{ sub.reference }}/run/intake"><button {% if not r %}class="go"{% endif %}>{{ "Read again" if r else "Read documents" }}</button></form>
+  {% if r and not a %}<form method="post" action="/submissions/{{ sub.reference }}/run/appetite"><button class="go">Check appetite</button></form>{% endif %}</div>{% endif %}
 </section>
 <section>
+  {% if a %}{% set rec = a.recommendation %}
+  <h2>Recommendation</h2>
+  <p class="rec">{{ {"quote": "Quote", "refer": "Refer", "decline": "Decline", "hold": "Hold until the open points are settled"}[rec.action] }}{% if rec.action != "decline" and rec.role %} <small>Needs at least: {{ rec.role|role }}</small>{% endif %}</p>
+  {% if rec.reasons %}<ul>{% for x in rec.reasons %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if rec.open_points %}<h3>Settle with the broker</h3><ul>{% for x in rec.open_points %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted">Prepared by the agents. The decision is yours.</p>
+  {% endif %}
   <h2>Decision</h2>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% if blocked.quote and blocked.refer and blocked.decline %}<p>{{ blocked.decline }}</p>
@@ -49,6 +57,13 @@
   <h2>Needs attention</h2>
   <ul>{% for m in sub.missing %}<li>Missing: {{ m }}</li>{% endfor %}{% for c in r.conflicts %}<li>{{ c }}</li>{% endfor %}{% for u in r.unused %}<li>No facts were taken from {{ u }}. Open it to check nothing was overlooked.</li>{% endfor %}{% if r.problems %}<li>{{ r.problems|length }} of the agent's sources could not be confirmed. They are marked "Check this" and need a person to look.</li>{% endif %}</ul>
 </section>{% endif %}
+{% if a %}<section>
+  <h2>Appetite check</h2>
+  <p class="muted">Guide {{ a.guide_version }}. {{ a.rules|selectattr("result", "equalto", "meets")|list|length }} of {{ a.rules|length }} rules met.</p>
+  <div class="scroll"><table><thead><tr><th>Rule</th><th>Result</th><th>Why</th></tr></thead><tbody>
+  {% for want in ("exception", "unknown", "meets") %}{% for x in a.rules if x.result == want %}<tr><td>{{ x.rule }}<small>{{ rules[x.rule].text if x.rule in rules }}</small></td><td><span class="status {{ {"exception": "declined", "unknown": "referred", "meets": "open"}[want] }}">{{ {"exception": "Exception", "unknown": "Can't tell", "meets": "Met"}[want] }}</span></td><td>{{ x.explanation }}{% if x.by == "code" %}<small>Settled by a fixed check, not the agent.</small>{% endif %}</td></tr>{% endfor %}{% endfor %}
+  </tbody></table></div>
+</section>{% endif %}
 {% if r.facts.locations %}<section>
   <h2>Locations</h2>
   <div class="scroll"><table><thead><tr><th>Address</th><th>Use</th><th>Construction</th><th>Built</th><th>Sprinklers</th><th class="num">Insured value</th></tr></thead><tbody>
@@ -68,15 +83,18 @@
     <strong>{{ e.action|capitalize }}</strong> by {{ e.actor }}{% if e.actor_role != "system" %}, {{ e.actor_role|role }}{% endif %}
     <time>{{ e.created_at.strftime("%b %d, %Y %H:%M") }} UTC</time>
     {% if e.reason %}<p>{{ e.reason }}</p>{% endif %}
+    {% set then = (e.snapshot.assessment or {}).recommendation %}{% if then and e.action in ("quoted", "declined", "referred") and {"quoted": "quote", "declined": "decline", "referred": "refer"}[e.action] != then.action %}<p class="muted">This differs from the agents' recommendation, which was to {{ then.action }}.</p>{% endif %}
     <details><summary>What we knew then</summary><dl>
       <dt>Insured value</dt><dd>{{ e.snapshot.insured_value|money }}</dd>
       <dt>Start date</dt><dd>{{ e.snapshot.start_date or "Missing" }}</dd>
       <dt>Missing</dt><dd>{{ e.snapshot.missing|join(", ") or "Nothing" }}</dd>
       <dt>Appetite check</dt><dd>{{ (e.snapshot.appetite or "Not done")|capitalize }}</dd>
+      {% if then %}<dt>Recommended</dt><dd>{{ then.action|capitalize }}{% for x in then.reasons %}<small>{{ x }}</small>{% endfor %}</dd>{% endif %}
       <dt>Guide version</dt><dd>{{ e.snapshot.guide_version or "None" }}</dd>
       {% if e.snapshot.reading %}<dt>Conflicts</dt><dd>{{ e.snapshot.reading.conflicts|join(" ") or "None" }}</dd>
       <dt>Read from</dt><dd>{% for d in e.snapshot.reading.documents %}{{ d.name }} <small>Fingerprint {{ d.sha256[:12] }}</small>{% endfor %}</dd>
       <dt>Read by</dt><dd>{{ e.snapshot.reading.model }} <small>{{ "{:,}".format(e.snapshot.reading.tokens.input + e.snapshot.reading.tokens.output) }} tokens, ${{ "%.4f"|format(e.snapshot.reading.cost_usd) }}</small></dd>{% endif %}
+      {% if e.snapshot.assessment %}{% set c = e.snapshot.assessment %}<dt>Checked by</dt><dd>{{ c.model }} <small>{{ "{:,}".format(c.tokens.input + c.tokens.output) }} tokens, ${{ "%.4f"|format(c.cost_usd) }}</small></dd>{% endif %}
     </dl></details>
   </li>{% endfor %}</ol>
 </section>

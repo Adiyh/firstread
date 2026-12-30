@@ -23,6 +23,7 @@ def snapshot(sub: Submission) -> dict:
         "appetite": sub.appetite,
         "guide_version": sub.guide_version,
         "reading": sub.reading,
+        "assessment": sub.assessment,
     }
 
 

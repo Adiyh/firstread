@@ -22,7 +22,7 @@ class Submission(Base):
     insured_value: Mapped[int | None] = mapped_column(BigInteger)
     start_date: Mapped[date | None]
     missing: Mapped[list] = mapped_column(JSON, default=list)
-    # None = not checked yet; otherwise "within" or "exception".
+    # None = not checked yet; otherwise "within", "exception" or "unclear".
     appetite: Mapped[str | None] = mapped_column(String(20))
     guide_version: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(20), default="open")
@@ -32,14 +32,33 @@ class Submission(Base):
     events: Mapped[list["AuditEvent"]] = relationship(order_by="AuditEvent.id")
     runs: Mapped[list["AgentRun"]] = relationship(order_by="AgentRun.id")
 
+    def _runs(self, agent: str) -> list["AgentRun"]:
+        return [r for r in self.runs if r.agent == agent]
+
     @property
-    def last_run(self) -> "AgentRun | None":
-        return self.runs[-1] if self.runs else None
+    def running(self) -> "AgentRun | None":
+        return next((r for r in self.runs if r.status == "running"), None)
+
+    @property
+    def failed(self) -> "AgentRun | None":
+        """The latest run, if it failed."""
+        return self.runs[-1] if self.runs and self.runs[-1].status == "failed" else None
+
+    def _last_reading(self) -> "AgentRun | None":
+        return next((r for r in reversed(self._runs("intake")) if r.status == "done"), None)
 
     @property
     def reading(self) -> dict | None:
         """The latest finished reading by the intake agent."""
-        return next((r.result for r in reversed(self.runs) if r.status == "done"), None)
+        run = self._last_reading()
+        return run.result if run else None
+
+    @property
+    def assessment(self) -> dict | None:
+        """The latest finished appetite check of that reading. Older ones are out of date."""
+        reading = self._last_reading()
+        return next((r.result for r in reversed(self._runs("appetite"))
+                     if r.status == "done" and reading and r.id > reading.id), None)
 
 
 class AuditEvent(Base):

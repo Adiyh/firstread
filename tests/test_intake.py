@@ -5,7 +5,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app import documents, intake, llm, reading
+from app import appetite, documents, intake, llm, reading
 from app.models import AgentRun, Submission
 
 
@@ -39,6 +39,16 @@ DELMAR = {
 }
 
 
+def judged(**changes):
+    """A good appetite answer for Delmar. Changes are rule=(result, facts)."""
+    results = {"BLD_3": ("unknown", ["locations[2]"]), "BLD_4": ("exception", ["locations[2]"]), **changes}
+    rules = []
+    for rule in appetite.RULES:
+        result, facts = results.get(rule.replace("-", "_"), ("meets", []))
+        rules.append({"rule": rule, "result": result, "explanation": f"About {rule}.", "facts": facts})
+    return {"rules": rules}
+
+
 class FakeModel(httpx.Client):
     """Answers like OpenRouter, without a network."""
 
@@ -49,9 +59,12 @@ class FakeModel(httpx.Client):
             self.calls.append(json.loads(request.content))
             if status != 200 or body is not None:
                 return httpx.Response(status, json=body or {"error": {"code": status}})
+            wanted = self.calls[-1]["response_format"]["json_schema"]["name"]
+            fits = self.answers and ("rules" in self.answers[0]) == (wanted == "assessment")
+            answer = self.answers.pop(0) if fits else judged()
             return httpx.Response(200, json={
                 "id": "gen-1", "model": "fake",
-                "choices": [{"finish_reason": finish_reason, "message": {"content": json.dumps(self.answers.pop(0))}}],
+                "choices": [{"finish_reason": finish_reason, "message": {"content": json.dumps(answer)}}],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.001}})
 
         super().__init__(base_url="http://fake/api/v1", transport=httpx.MockTransport(handle))
@@ -164,23 +177,27 @@ def test_reading_from_the_page_saves_facts_and_audit(client, sign_in, db, monkey
     monkeypatch.setattr(llm, "make_http", lambda: FakeModel(DELMAR))
     sign_in("assistant")
     assert "Nobody has read" in client.get("/submissions/FR-1001").text
-    page = client.post("/submissions/FR-1001/read").text
+    page = client.post("/submissions/FR-1001/run/intake").text
     page = client.get("/submissions/FR-1001").text
     assert "locations.xlsx, Locations row 4" in page and "Year built for 1200 Summit Road" in page
     sub = get_sub(db)
     assert sub.insured_value == 18_400_000 and sub.start_date.isoformat() == "2027-03-01"
-    event = sub.events[-1]
+    event = sub.events[-2]
     assert (event.action, event.actor) == ("read", "Intake agent")
+    assert (sub.events[-1].action, sub.appetite) == ("checked", "exception")
+    assert "Refer" in page and "About BLD-4." in page and "Checked by" in page
     assert len(event.snapshot["reading"]["documents"]) == 4
     sign_in("underwriter")
     client.post("/submissions/FR-1001/decision", data={"action": "decline", "reason": "Test"})
+    assert "differs from the agents' recommendation, which was to refer" in client.get("/submissions/FR-1001").text
+    assert get_sub(db).events[-1].snapshot["assessment"]["guide_version"] == appetite.GUIDE["version"]
     assert get_sub(db).events[-1].snapshot["reading"]["facts"]["claims"][0]["amount_paid"] == 84500
 
 
 def test_failed_reading_is_shown_and_changes_nothing(client, sign_in, db, monkeypatch):
     monkeypatch.setattr(llm, "make_http", lambda: FakeModel(DELMAR, finish_reason="content_filter"))
     sign_in("assistant")
-    client.post("/submissions/FR-1001/read")
+    client.post("/submissions/FR-1001/run/intake")
     assert "The last reading failed" in client.get("/submissions/FR-1001").text
     assert get_sub(db).insured_value is None
 
@@ -200,7 +217,7 @@ def test_late_reading_does_not_change_a_decided_file(client, sign_in, db, monkey
     client.post("/submissions/FR-1001/decision", data={"action": "decline", "reason": "Test"})
     reading.run(run_id)
     sub = get_sub(db)
-    assert sub.insured_value is None and sub.last_run.status == "failed"
+    assert sub.insured_value is None and sub.failed
 
 
 def test_documents_need_sign_in_and_known_names(client, sign_in):
@@ -209,7 +226,7 @@ def test_documents_need_sign_in_and_known_names(client, sign_in):
     sign_in("compliance")
     assert client.get(url + "application.pdf").headers["content-type"] == "application/pdf"
     assert client.get(url + "..%5C..%5C..%5C.env").status_code == 404
-    assert client.post("/submissions/FR-1001/read").status_code == 403
+    assert client.post("/submissions/FR-1001/run/intake").status_code == 403
 
 
 def test_guide_page(client, sign_in):
