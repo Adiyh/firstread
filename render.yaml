@@ -1,0 +1,22 @@
+# Check current plan names and prices at render.com before applying.
+databases:
+  - name: firstread-db
+    plan: basic-256mb
+services:
+  - type: web
+    name: firstread
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - { key: PYTHON_VERSION, value: 3.14.11 }
+      - { key: ENVIRONMENT, value: production }
+      - key: DATABASE_URL
+        fromDatabase: { name: firstread-db, property: connectionString }
+      - { key: SECRET_KEY, generateValue: true }
+      - { key: POLICY_API_KEY, generateValue: true }
+      - { key: DEMO_PASSWORD, sync: false }
+      - { key: POLICY_API_URL, sync: false }  # https://<your app>/policy-api
+      - { key: ANTHROPIC_API_KEY, sync: false }

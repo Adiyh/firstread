@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ sub.insured }} | FirstRead{% endblock %}
+{% block main %}
+<p><a href="/">All submissions</a></p>
+<h1>{{ sub.insured }}</h1>
+<p class="muted">{{ sub.reference }} from {{ sub.broker }} <span class="status {{ sub.status }}">{{ sub.status|capitalize }}</span></p>
+<div class="cols">
+<section>
+  <h2>What we know</h2>
+  <dl>
+    <dt>Business</dt><dd>{{ sub.business }}</dd>
+    <dt>Insured value</dt><dd>{{ sub.insured_value|money }}</dd>
+    <dt>Start date</dt><dd>{{ sub.start_date or "Missing" }}</dd>
+    <dt>Still missing</dt><dd>{{ sub.missing|join(", ") or "Nothing" }}</dd>
+    <dt>Appetite check</dt><dd>{% if sub.appetite %}{{ sub.appetite|capitalize }}, guide {{ sub.guide_version or "version not recorded" }}{% else %}Not done{% endif %}</dd>
+    <dt>Can quote</dt><dd>{% if needed %}{{ needed|role }}{% else %}Unknown until we have the insured value{% endif %}</dd>
+  </dl>
+</section>
+<section>
+  <h2>Decision</h2>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if blocked.quote and blocked.refer and blocked.decline %}<p>{{ blocked.decline }}</p>
+  {% else %}
+  <form method="post" action="/submissions/{{ sub.reference }}/decision">
+    <label for="reason">Reason</label>
+    <textarea id="reason" name="reason" rows="4" required>{{ reason }}</textarea>
+    <div class="actions">{% for a in ("quote", "refer", "decline") %}<button name="action" value="{{ a }}" {% if blocked[a] %}disabled{% endif %}>{{ a|capitalize }}</button>{% endfor %}</div>
+    {% for a in ("quote", "refer") if blocked[a] %}<p class="muted">Can't {{ a }}: {{ blocked[a] }}</p>{% endfor %}
+  </form>{% endif %}
+  <h2>Policy system</h2>
+  {% if policy_down %}<p>Not responding right now.</p>
+  {% elif record %}<p>Saved as record {{ record.id }}.</p>
+  {% elif sub.status in ("quoted", "declined") %}<p>This decision has not reached the policy system.</p>
+    {% if user.role != "compliance" %}<form method="post" action="/submissions/{{ sub.reference }}/send"><button>Send again</button></form>{% endif %}
+  {% else %}<p>A record is created once a decision is made.</p>{% endif %}
+</section>
+</div>
+<section>
+  <h2>Record</h2>
+  <ol class="events">{% for e in sub.events %}<li>
+    <strong>{{ e.action|capitalize }}</strong> by {{ e.actor }}{% if e.actor_role != "system" %}, {{ e.actor_role|role }}{% endif %}
+    <time>{{ e.created_at.strftime("%b %d, %Y %H:%M") }} UTC</time>
+    {% if e.reason %}<p>{{ e.reason }}</p>{% endif %}
+    <details><summary>What we knew then</summary><dl>
+      <dt>Insured value</dt><dd>{{ e.snapshot.insured_value|money }}</dd>
+      <dt>Start date</dt><dd>{{ e.snapshot.start_date or "Missing" }}</dd>
+      <dt>Missing</dt><dd>{{ e.snapshot.missing|join(", ") or "Nothing" }}</dd>
+      <dt>Appetite check</dt><dd>{{ (e.snapshot.appetite or "Not done")|capitalize }}</dd>
+      <dt>Guide version</dt><dd>{{ e.snapshot.guide_version or "None" }}</dd>
+    </dl></details>
+  </li>{% endfor %}</ol>
+</section>
+{% endblock %}

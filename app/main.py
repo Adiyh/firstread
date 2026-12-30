@@ -1,0 +1,173 @@
+import logging
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.authority import ROLE_NAMES, required_role, why_blocked
+from app.config import settings
+from app.db import Base, SessionLocal, engine, get_db
+from app.decisions import DecisionError, decide, snapshot
+from app.models import Submission
+from app.policy_api import policy_app
+from app.policy_client import PolicyClient, get_policy_client
+from app.seed import seed
+
+log = logging.getLogger("firstread")
+HERE = Path(__file__).parent
+
+# Demo sign-ins, one per role. They share the password in DEMO_PASSWORD.
+USERS = {
+    "assistant": {"name": "Priya Nolan", "role": "assistant"},
+    "underwriter": {"name": "Marcus Reed", "role": "underwriter"},
+    "senior": {"name": "Elena Voss", "role": "senior_underwriter"},
+    "cuo": {"name": "Grace Halloran", "role": "chief_underwriting_officer"},
+    "compliance": {"name": "Tom Adeyemi", "role": "compliance"},
+}
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        seed(db)
+    yield
+
+
+app = FastAPI(title="FirstRead", lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, same_site="lax",
+                   https_only=settings.is_production, max_age=8 * 3600)
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+app.mount("/policy-api", policy_app)
+
+templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.filters["money"] = lambda v: "Missing" if v is None else f"${v:,.0f}"
+templates.env.filters["role"] = lambda r: ROLE_NAMES.get(r, "System")
+
+
+class SignInNeeded(Exception):
+    pass
+
+
+@app.exception_handler(SignInNeeded)
+def go_sign_in(request: Request, _):
+    return RedirectResponse("/login", 303)
+
+
+def current_user(request: Request) -> dict:
+    user = USERS.get(request.session.get("user", ""))
+    if user is None:
+        raise SignInNeeded
+    return user
+
+
+def find(db: Session, reference: str) -> Submission:
+    sub = db.scalar(select(Submission).where(Submission.reference == reference))
+    if sub is None:
+        raise HTTPException(404, "No such submission")
+    return sub
+
+
+@app.get("/healthz")
+def healthz(db: Session = Depends(get_db)):
+    db.execute(text("select 1"))
+    return {"status": "ok"}
+
+
+@app.get("/login")
+def login_page(request: Request):
+    return templates.TemplateResponse(request, "login.html", {"users": USERS, "user": None})
+
+
+@app.post("/login")
+def login(request: Request, username: str = Form(""), password: str = Form("")):
+    good = secrets.compare_digest(password.encode(), settings.demo_password.encode())
+    if username not in USERS or not good:
+        return templates.TemplateResponse(
+            request, "login.html",
+            {"users": USERS, "user": None, "chosen": username, "error": "That password is not right."},
+            status_code=401)
+    request.session.clear()
+    request.session["user"] = username
+    return RedirectResponse("/", 303)
+
+
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", 303)
+
+
+@app.get("/")
+def queue(request: Request, user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    subs = db.scalars(select(Submission).order_by(Submission.received_at, Submission.id)).all()
+    return templates.TemplateResponse(request, "queue.html", {"user": user, "subs": subs})
+
+
+def render_submission(request, user, sub, policy, error=None, reason="", status_code=200):
+    record, policy_down = None, False
+    try:
+        record = policy.read(sub.reference)
+    except httpx.HTTPError:
+        log.exception("Could not read %s from the policy system", sub.reference)
+        policy_down = True
+    return templates.TemplateResponse(request, "submission.html", {
+        "user": user, "sub": sub, "error": error, "reason": reason,
+        "needed": required_role(sub.insured_value, sub.appetite),
+        "blocked": {a: why_blocked(user["role"], a, sub) for a in ("quote", "refer", "decline")},
+        "record": record, "policy_down": policy_down,
+    }, status_code=status_code)
+
+
+def send_to_policy(sub: Submission, policy: PolicyClient) -> bool:
+    """Our record is already saved, so a failure here loses nothing and can be retried."""
+    last = [e for e in sub.events if e.action in ("quoted", "declined")][-1]
+    try:
+        policy.create(sub.reference, {
+            **snapshot(sub), "decision": last.action, "decided_by": last.actor,
+            "decided_role": last.actor_role, "reason": last.reason,
+        })
+        return True
+    except httpx.HTTPError:
+        log.exception("Could not send %s to the policy system", sub.reference)
+        return False
+
+
+@app.get("/submissions/{reference}")
+def show(reference: str, request: Request, user: dict = Depends(current_user),
+         db: Session = Depends(get_db), policy: PolicyClient = Depends(get_policy_client)):
+    return render_submission(request, user, find(db, reference), policy)
+
+
+@app.post("/submissions/{reference}/decision")
+def make_decision(reference: str, request: Request, action: str = Form(""), reason: str = Form(""),
+                  user: dict = Depends(current_user), db: Session = Depends(get_db),
+                  policy: PolicyClient = Depends(get_policy_client)):
+    sub = find(db, reference)
+    try:
+        decide(db, sub, user, action, reason)
+    except DecisionError as exc:
+        return render_submission(request, user, sub, policy, str(exc), reason, 422)
+    if sub.status in ("quoted", "declined"):
+        send_to_policy(sub, policy)
+    return RedirectResponse(f"/submissions/{reference}", 303)
+
+
+@app.post("/submissions/{reference}/send")
+def resend(reference: str, request: Request, user: dict = Depends(current_user),
+           db: Session = Depends(get_db), policy: PolicyClient = Depends(get_policy_client)):
+    sub = find(db, reference)
+    if user["role"] == "compliance" or sub.status not in ("quoted", "declined"):
+        raise HTTPException(403, "This can't be sent to the policy system")
+    if not send_to_policy(sub, policy):
+        return render_submission(request, user, sub, policy,
+                                 "The policy system did not respond. Try again shortly.", "", 502)
+    return RedirectResponse(f"/submissions/{reference}", 303)
