@@ -76,6 +76,12 @@ button:hover { background:var(--hover); } button:disabled { border-color:var(--l
 .actions { display:flex; gap:8px; margin:12px 0; } #email form + form, #reply button + .muted { margin-top:8px; }
 .login { width:100%; max-width:400px; margin:64px auto; padding:32px; box-shadow:0 2px 8px #0000001a; } .primary { width:100%; margin-top:20px; }
 
+.welcome { display:grid; grid-template-columns:minmax(300px,380px) minmax(0,560px); gap:48px; justify-content:center; align-items:start; margin:40px 0; }
+.welcome .login { margin:0; } .welcome .login .muted { margin:12px 0 0; }
+.steps { margin:0; padding-left:20px; } .steps li { margin-bottom:12px; padding-left:4px; } .steps em { font-style:normal; background:var(--tint); }
+.samples { grid-template-columns:170px 1fr; }
+.pick { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .pick button { padding:10px 12px; border-color:var(--line); text-align:left; } .pick small { font-weight:400; }
+
 /* Progress and short messages */
 .float { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:5; width:max-content; max-width:calc(100vw - 32px);
   padding:12px 20px; border-radius:2px; background:#292827; color:#fff; box-shadow:0 4px 16px #00000040; }
@@ -93,6 +99,7 @@ button:hover { background:var(--hover); } button:disabled { border-color:var(--l
 
 @media (max-width:1000px) { .cols { grid-template-columns:minmax(0,1fr); } .essentials dl { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:760px) {
+  .welcome { grid-template-columns:minmax(0,1fr); gap:24px; margin:8px 0; } .pick, .samples { grid-template-columns:minmax(0,1fr); }
   .client { display:none; } .shell { display:block; } main { padding:12px 16px 32px; }
   .side { position:static; display:flex; width:auto; height:auto; padding:0; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; }
   .side a { padding:10px 12px; border-left:0; border-bottom:2px solid transparent; white-space:nowrap; } .side .ico { display:none; }

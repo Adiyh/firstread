@@ -24,7 +24,7 @@ from app.decisions import DecisionError, approve_email, decide, snapshot
 from app.models import Submission
 from app.policy_api import policy_app
 from app.policy_client import PolicyClient, get_policy_client
-from app.seed import seed
+from app.seed import SAMPLES, seed
 
 log = logging.getLogger("firstread")
 HERE = Path(__file__).parent
@@ -57,6 +57,7 @@ app.mount("/policy-api", policy_app)
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.filters["money"] = lambda v: "Missing" if v is None else f"${v:,.0f}"
 templates.env.globals["rules"] = RULES
+templates.env.globals["samples"] = SAMPLES
 # Changes with the files, so browsers never mix an old script with a new page.
 templates.env.globals["assets"] = hashlib.sha256(
     b"".join((HERE / "static" / name).read_bytes() for name in ("style.css", "app.js"))).hexdigest()[:10]
@@ -118,7 +119,7 @@ def logout(request: Request):
 
 @app.get("/")
 def queue(request: Request, user: dict = Depends(current_user), db: Session = Depends(get_db)):
-    subs = db.scalars(select(Submission).order_by(Submission.received_at, Submission.id)).all()
+    subs = db.scalars(select(Submission).order_by(Submission.id.desc())).all()
     return templates.TemplateResponse(request, "queue.html", {"user": user, "subs": subs})
 
 
@@ -235,6 +236,24 @@ def new_submission(request: Request, tasks: BackgroundTasks, broker: str = Form(
         return templates.TemplateResponse(request, "new.html", {"user": user, "form": {
             "error": str(exc), "broker": broker, "insured": insured, "note": note}}, status_code=422)
     return start_reading(db, sub, tasks)
+
+
+@app.post("/new/sample")
+def new_from_sample(request: Request, tasks: BackgroundTasks, sample: str = Form(""),
+                    user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    if sample not in [s[0] for s in SAMPLES]:
+        raise HTTPException(404, "No such sample")
+    try:
+        sub = uploads.copy_sample(db, user, sample)
+    except uploads.UploadError as exc:
+        db.rollback()
+        return templates.TemplateResponse(request, "new.html", {"user": user, "form": {"error": str(exc)}}, status_code=422)
+    return start_reading(db, sub, tasks)
+
+
+@app.get("/start")
+def demo_guide(request: Request, user: dict = Depends(current_user)):
+    return templates.TemplateResponse(request, "start.html", {"user": user})
 
 
 @app.get("/guide")

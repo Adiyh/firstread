@@ -27,6 +27,7 @@
   <a href="/" {% if here == "/" or here.startswith("/submissions") %}aria-current="page"{% endif %}>{{ icon("list") }}Submissions</a>
   {% if user.role != "compliance" %}<a href="/new" {% if here == "/new" %}aria-current="page"{% endif %}>{{ icon("add") }}New submission</a>{% endif %}
   <a href="/guide" {% if here == "/guide" %}aria-current="page"{% endif %}>{{ icon("guide") }}Appetite guide</a>
+  <a href="/start" {% if here == "/start" %}aria-current="page"{% endif %}>{{ icon("check") }}Demo guide</a>
 </nav>{% endif %}
 <main>{% block main %}{% endblock %}</main>
 </div>

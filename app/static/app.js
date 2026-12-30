@@ -9,6 +9,8 @@ const served = new Map(); // Part id -> the HTML the server last sent for it.
 let actions = 0; // Goes up with every click, so a slow answer can't overwrite a newer one.
 let misses = 0;
 
+// Not form.action: the decision buttons are named "action", which hides it.
+const address = (form) => form?.getAttribute("action");
 const parts = (root) => [...root.querySelectorAll("[data-part]")];
 parts(document).forEach((p) => served.set(p.id, p.innerHTML));
 
@@ -26,7 +28,7 @@ function keepState(oldPart, newPart, sentForm) {
   for (const field of oldPart.querySelectorAll("input[id], textarea[id]")) {
     const match = newPart.querySelector(`#${field.id}`);
     // A different address means a different draft, so old text must not land in it.
-    if (!match || field.form === sentForm || match.form?.action !== field.form?.action) continue;
+    if (!match || field.form === sentForm || address(match.form) !== address(field.form)) continue;
     if (field.type === "file") {
       match.files = field.files;
     } else if (field.value !== field.defaultValue) {
@@ -86,7 +88,7 @@ document.addEventListener("submit", async (event) => {
   const done = setBusy(form, event.submitter);
   actions += 1;
   try {
-    const answer = await fetch(form.action, { method: "POST", body: data });
+    const answer = await fetch(address(form), { method: "POST", body: data });
     if (answer.ok && new URL(answer.url).pathname !== location.pathname) return location.assign(answer.url);
     const refused = answer.status === 422;
     if (!answer.ok && !refused) throw new Error(`The server answered ${answer.status}`);

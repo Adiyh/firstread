@@ -3,9 +3,15 @@
 {% block main %}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Submissions</a><span>New submission</span></nav>
 <h1>New submission</h1>
-<div id="page"><section id="new" class="narrow" data-part>
+<div id="page"><section id="samples" class="narrow" data-part>
+  <h2>Start with a sample</h2>
+  <p class="muted">You get your own copy, and the agents start reading it.</p>
+  <form data-live method="post" action="/new/sample" class="pick">{% for ref, broker, insured, shows in samples %}<button name="sample" value="{{ ref }}"><span>{{ insured }}</span><small>{{ shows }}</small></button>{% endfor %}</form>
+</section>
+<section id="new" class="narrow" data-part>
+  <h2>Or add your own</h2>
   {% if form.error %}<p class="error" role="alert">{{ form.error }}</p>{% endif %}
-  <form data-live method="post" enctype="multipart/form-data">
+  <form data-live method="post" action="/new" enctype="multipart/form-data">
     <label for="broker">Broker</label><input id="broker" name="broker" maxlength="120" value="{{ form.broker }}" required>
     <label for="insured">Insured</label><input id="insured" name="insured" maxlength="160" value="{{ form.insured }}" required>
     <label for="note">Broker's email</label><textarea id="note" name="note" rows="6">{{ form.note }}</textarea>

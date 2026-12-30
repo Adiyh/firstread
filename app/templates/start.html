@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Demo guide | FirstRead{% endblock %}
+{% block main %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Submissions</a><span>Demo guide</span></nav>
+<h1>Try FirstRead in 5 minutes</h1>
+<p class="muted">Every sign-in uses the password you were given. All the companies and documents are made up.</p>
+<section class="narrow">{% include "_steps.html" %}</section>
+<section class="narrow"><h2>What each sample shows</h2><dl class="samples">{% for ref, broker, insured, shows in samples %}<dt>{{ insured }}</dt><dd>{{ shows }}</dd>{% endfor %}</dl></section>
+<section class="narrow"><h2>Who can do what</h2><dl class="samples">
+  <dt>Priya Nolan</dt><dd>Prepares submissions and broker emails. Can't decide.</dd>
+  <dt>Marcus Reed</dt><dd>Quotes up to $10M when the file fits the guide.</dd>
+  <dt>Elena Voss</dt><dd>Quotes up to $50M, including exceptions to the guide.</dd>
+  <dt>Grace Halloran</dt><dd>Quotes any value.</dd>
+  <dt>Tom Adeyemi</dt><dd>Reads everything. Can't change anything.</dd>
+</dl></section>
+{% endblock %}

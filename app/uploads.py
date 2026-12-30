@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import documents
 from app.decisions import snapshot
 from app.models import AuditEvent, Submission, Upload
+from app.seed import SAMPLES
 
 TYPES = {".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8",
          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
@@ -62,7 +63,7 @@ def check(name: str, content: bytes) -> None:
 
 
 def add(db: Session, sub: Submission, user: dict, files: list[tuple[str, bytes]], note: str,
-        note_name: str, later: bool = True) -> None:
+        note_name: str, later: bool = True, reason: str = "") -> None:
     """Saves everything or nothing. The caller commits."""
     files = list(files)
     if note.strip():
@@ -82,7 +83,7 @@ def add(db: Session, sub: Submission, user: dict, files: list[tuple[str, bytes]]
         added.append({"name": name, "sha256": documents.Document(name, content).sha256})
     db.flush()
     db.add(AuditEvent(submission_id=sub.id, action="added" if later else "received", actor=user["name"],
-                      actor_role=user["role"], snapshot={**snapshot(sub), "added": added}))
+                      actor_role=user["role"], reason=reason, snapshot={**snapshot(sub), "added": added}))
 
 
 def add_reply(db: Session, sub: Submission, user: dict, files, note: str) -> None:
@@ -97,7 +98,7 @@ def add_reply(db: Session, sub: Submission, user: dict, files, note: str) -> Non
     db.commit()
 
 
-def create(db: Session, user: dict, broker: str, insured: str, files, note: str) -> Submission:
+def create(db: Session, user: dict, broker: str, insured: str, files, note: str, reason: str = "") -> Submission:
     broker, insured = " ".join(broker.split()), " ".join(insured.split())
     if user["role"] == "compliance":
         raise UploadError("Compliance can read submissions but not add them.")
@@ -110,6 +111,13 @@ def create(db: Session, user: dict, broker: str, insured: str, files, note: str)
     db.flush()
     sub.reference = f"FR-{1000 + sub.id}"
     db.flush()
-    add(db, sub, user, files, note, "email.txt", later=False)
+    add(db, sub, user, files, note, "email.txt", later=False, reason=reason)
     db.commit()
     return sub
+
+
+def copy_sample(db: Session, user: dict, reference: str) -> Submission:
+    """A fresh copy of a sample, so one person's decision doesn't close it for everyone."""
+    broker, insured = next((b, i) for ref, b, i, _ in SAMPLES if ref == reference)
+    files = [(d.name, d.content) for d in documents.load(reference)]
+    return create(db, user, broker, insured, files, "", reason=f"Fresh copy of sample {reference}.")

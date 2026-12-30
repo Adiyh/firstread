@@ -13,6 +13,19 @@ over HTTP.
 
 Not built yet: corrections by an assistant.
 
+## Try it in 5 minutes
+
+The sign-in page and the Demo guide page list the steps:
+
+1. As Priya Nolan (assistant), open New submission and choose Delmar Print Works. You get your own copy.
+2. Read the recommendation and open a source link.
+3. On the Broker tab, approve the draft email, then add this reply:
+   "The Akron warehouse at 1200 Summit Road was built in 1988."
+4. As Marcus Reed (underwriter), try to quote it, then refer it. As Elena Voss (senior underwriter), decide.
+5. As Tom Adeyemi (compliance), open the Record tab.
+
+The password for the live site is shared separately, not in this repository.
+
 ## How the intake agent works
 
 1. A model on OpenRouter reads the broker's PDFs, spreadsheet and email, and returns facts in a fixed structure.

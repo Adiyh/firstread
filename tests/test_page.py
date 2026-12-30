@@ -72,3 +72,13 @@ def test_emails_approved_under_the_old_name_still_show(client, sign_in, db, prep
     db.commit()
     sign_in("assistant")
     assert "Approved by Priya Nolan" in client.get("/submissions/FR-1001").text
+
+
+def test_forms_the_script_sends_have_an_address_and_it_is_read_safely(client, sign_in, db, prepared):
+    """Buttons named "action" hide form.action, which once broke every decision in the browser."""
+    script = client.get("/static/app.js").text.replace("Not form.action", "")
+    assert not re.search(r"form\??\.action", script)
+    sign_in("underwriter")
+    for url in ("/submissions/FR-1001", "/new"):
+        forms = re.findall(r"<form data-live[^>]*>", client.get(url).text)
+        assert forms and all('action="/' in f for f in forms)
