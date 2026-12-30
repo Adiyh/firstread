@@ -95,7 +95,8 @@ def checked_by_code(facts: dict) -> dict[str, tuple[str, str, list[str]]]:
         results[rule] = (result, text, [f"locations[{n}]" for n in which])
 
     if not facts["claims_history_provided"]:
-        results["CLM-2"] = ("unknown", "No claims history was sent.", [])
+        # Not sent is a gap to settle with the broker, not a broken rule.
+        results["CLM-1"] = results["CLM-2"] = ("unknown", "No claims history was sent.", [])
     else:
         large = [n for n, c in enumerate(claims) if (c["amount_paid"] or 0) > 250_000]
         unsure = [n for n, c in enumerate(claims) if c["amount_paid"] is None]

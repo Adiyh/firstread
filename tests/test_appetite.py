@@ -71,6 +71,7 @@ def test_recommendations(results, facts, action, fit):
     ({"locations": []}, "BLD-3", "unknown"),
     ({"locations": sites(insured_value=5_000_000, construction="Joisted masonry", sprinklers=False)}, "BLD-4", "meets"),
     ({"locations": sites(insured_value=5_000_001, construction="Joisted masonry", sprinklers=None)}, "BLD-4", "unknown"),
+    ({"claims_history_provided": False}, "CLM-1", "unknown"),
     ({"claims_history_provided": False}, "CLM-2", "unknown"),
     ({"claims": DELMAR["claims"] * 4}, "CLM-2", "exception"),
     ({"claims": [{**DELMAR["claims"][0], "amount_paid": 250_001}]}, "CLM-2", "exception"),
@@ -78,6 +79,13 @@ def test_recommendations(results, facts, action, fit):
 ])
 def test_fixed_checks(facts, rule, result):
     assert appetite.checked_by_code({**DELMAR, **facts})[rule][0] == result
+
+
+def test_claims_history_not_sent_is_a_gap_not_a_broken_rule():
+    wrong = judged(BLD_3=("meets", []), BLD_4=("meets", []), CLM_1=("exception", ["claims_history_provided"]))
+    facts = read(claims=[], claims_history_provided=False, locations=sites(construction="Fire resistive", year_built=2001))
+    result = appetite.assess(facts, FakeModel(wrong, wrong))
+    assert (by_rule(result)["CLM-1"]["result"], result["recommendation"]["action"]) == ("unknown", "hold")
 
 
 def test_failed_check_keeps_the_reading_and_can_be_retried(client, sign_in, db, monkeypatch):
